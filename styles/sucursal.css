@@ -933,8 +933,8 @@ body {
 .toast.error { background: var(--red);      color: #fff; }
 .toast.warn  { background: var(--amber);    color: #fff; }
 
-/* ===================== OBJETIVO DEL MES ===================== */
-.obj-suc-card {
+/* ===================== GRÁFICO VENTAS SUCURSAL ===================== */
+.ventas-chart-card {
   margin-top: 16px;
   background: var(--surface);
   border: 1.5px solid var(--border);
@@ -942,14 +942,16 @@ body {
   padding: 16px 18px;
 }
 
-.obj-suc-header {
+.ventas-chart-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 12px;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
 }
 
-.obj-suc-titulo {
+.ventas-chart-titulo {
   font-size: .6rem;
   font-weight: 700;
   letter-spacing: 2px;
@@ -957,55 +959,44 @@ body {
   color: var(--muted);
 }
 
-.obj-suc-pct {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 1.4rem;
-  font-weight: 700;
-}
-
-.obj-suc-bar-bg {
-  width: 100%;
-  height: 6px;
-  background: var(--border);
-  border-radius: 3px;
-  overflow: hidden;
-  margin-bottom: 10px;
-}
-.obj-suc-bar-fill {
-  height: 100%;
-  border-radius: 3px;
-  transition: width .6s ease;
-}
-
-.obj-suc-nums {
+.ventas-chart-range {
   display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  margin-bottom: 8px;
+  gap: 4px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 3px;
 }
-.obj-suc-acum {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: .95rem;
-  font-weight: 700;
-  color: var(--text);
+.ventas-chart-range button {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: .64rem;
+  font-weight: 600;
+  color: var(--muted2);
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  padding: 4px 9px;
+  cursor: pointer;
+  transition: all .15s ease;
 }
-.obj-suc-meta {
+.ventas-chart-range button:hover { color: var(--text); }
+.ventas-chart-range button.active { background: var(--text); color: var(--surface); }
+
+.ventas-chart-canvas-wrap {
+  position: relative;
+  height: 190px;
+}
+
+.ventas-chart-total {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
   font-family: 'JetBrains Mono', monospace;
   font-size: .78rem;
-  color: var(--muted);
-}
-
-.obj-suc-prom {
-  display: flex;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 4px;
-  font-size: .72rem;
   color: var(--muted2);
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
+  text-align: right;
 }
-.obj-suc-alcanzado { color: var(--green-dk); font-weight: 700; }
+.ventas-chart-total strong { color: var(--green-dk); }
 
 /* ===================== SALDO BANNER ===================== */
 .saldo-banner {
@@ -1096,6 +1087,7 @@ body {
   .tab          { font-size: .7rem; padding: 10px 4px; }
   .field-row    { flex-wrap: wrap; }
   .field-row label { min-width: 100%; }
+  .ventas-chart-canvas-wrap { height: 160px; }
 }
 
 @media (max-width: 400px) {
@@ -1179,9 +1171,8 @@ body {
   box-shadow: 0 6px 18px rgba(0,0,0,0.05);
 }
 
-/* — 7. Resumen & objective cards — */
+/* — 7. Resumen cards — */
 .resumen-card  { border-radius: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.06); }
-.obj-suc-card  { border-radius: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.06); }
 
 /* — 8. Inline element radii — */
 .saldo-banner       { border-radius: 16px; }

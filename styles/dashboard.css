@@ -357,6 +357,17 @@ body.sidebar-collapsed .main-content {
   padding: 14px;
   position: relative;
   overflow: hidden;
+  cursor: pointer;
+  transition: opacity .18s ease, border-color .18s ease, transform .18s ease;
+}
+.suc-card:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.suc-card-off { opacity: .38; }
+.suc-card-off:hover { opacity: .6; }
+.suc-card-off .suc-name::after {
+  content: ' · oculta';
+  font-size: .55rem;
+  letter-spacing: 1px;
+  color: var(--muted);
 }
 .suc-card::before {
   content: '';
@@ -2030,7 +2041,7 @@ body.sidebar-collapsed .main-content {
 
 /* — 5. Card hover lift — */
 .suc-card, .global-card, .obj-card, .prov-card {
-  transition: transform .22s ease, box-shadow .22s ease, border-color .22s ease;
+  transition: transform .22s ease, box-shadow .22s ease, border-color .22s ease, opacity .18s ease;
 }
 .suc-card:hover, .global-card:hover, .obj-card:hover, .prov-card:hover {
   transform: translateY(-3px);

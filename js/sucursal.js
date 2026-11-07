@@ -28,12 +28,6 @@ var MOTIVOS_MERMA = {
   otros:       "Otros"
 };
 
-// Objetivos default — fuera de renderObjetivoSucursal para no recrear en cada llamada
-var OBJETIVOS_DEFAULT = {
-  NAZCA: 36000000, OLAZABAL: 29000000, CUENCA: 30000000,
-  BEIRO: 23000000, GOYENA:   26000000
-};
-
 var STORAGE_KEY       = "vvglobal_sucursal";
 var AUTH_SUC_KEY      = "vvglobal_suc_auth";
 var AUTH_SUC_DURACION = 8 * 60 * 60 * 1000; // 8 horas
@@ -86,15 +80,15 @@ var movimientosTemp   = [];
 var mermaTemp         = [];
 var tipoMovActual     = "egreso";
 var diasHistorialVista = 7;
+var diasGraficoVista   = 7;
+var chartVentasSuc     = null;
 var dbRef             = null;
 var saldoRef          = null;
 var cierreRef         = null;  // cierre de hoy (para mostrar done-card)
 var cierresAllRef     = null;  // todos los cierres — para encontrar el último
 var connRef           = null;
-var objetivoRef       = null;  // config/objetivos/{sucursal}
 var saldoSistema      = 0;
 var saldoCierreUltimo = 0;     // contado del último cierre registrado
-var metaObjetivo      = 0;     // objetivo mensual de la sucursal, desde Firebase
 var lastSnapTotal     = null;  // cache del último snap de registros para re-renders
 
 // ===================== AUTH =====================
@@ -131,10 +125,6 @@ function fechaOperativa() {
   var d = h < 9 ? new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate() - 1)
                 : new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate());
   return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
-}
-
-function mesOperativo() {
-  return fechaOperativa().slice(0, 7);
 }
 
 function showToast(msg, tipo) {
@@ -298,7 +288,6 @@ function cambiarSucursal() {
   if (cierreRef)     { cierreRef.off();     cierreRef     = null; }
   if (cierresAllRef) { cierresAllRef.off(); cierresAllRef = null; }
   if (connRef)       { connRef.off();       connRef       = null; }
-  if (objetivoRef)   { objetivoRef.off();   objetivoRef   = null; }
 
   try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
   try { localStorage.removeItem(AUTH_SUC_KEY); } catch (e) {}
@@ -307,8 +296,8 @@ function cambiarSucursal() {
   mermaTemp       = [];
   registrosHist   = {};
   saldoSistema    = 0;
-  metaObjetivo    = 0;
   lastSnapTotal   = null;
+  if (chartVentasSuc) { chartVentasSuc.destroy(); chartVentasSuc = null; }
 
   document.getElementById("pantalla-carga").classList.add("hidden");
   document.getElementById("pantalla-seleccion").classList.remove("hidden");
@@ -745,63 +734,98 @@ function actualizarSaldoBanner(saldo) {
   banner.className    = "saldo-banner " + (saldo >= 0 ? "saldo-ok" : "saldo-neg");
 }
 
-// ===================== OBJETIVO DEL MES =====================
-function renderObjetivoSucursal(snapTotal) {
-  var card = document.getElementById("obj-suc-card");
-  if (!card || !sucursalActual) return;
-
-  var meta = metaObjetivo || OBJETIVOS_DEFAULT[sucursalActual] || 0;
-
-  var mesActual = fechaOperativa().slice(0, 7);
-  var acum = 0;
-  if (snapTotal && snapTotal.exists()) {
-    snapTotal.forEach(function(daySnap) {
-      if (daySnap.key.slice(0, 7) !== mesActual) return;
-      var sucSnap = daySnap.child(sucursalActual);
-      if (!sucSnap.exists()) return;
-      sucSnap.forEach(function(regSnap) {
-        var r = regSnap.val();
-        if (r.tipo === "ventas") acum += r.totalVentas  || 0;
-        if (!r.tipo)             acum += r.totalIngresos || 0;
-      });
-    });
+// ===================== GRÁFICO DE VENTAS =====================
+function diasGraficoVentasSucursal() {
+  var dias = [];
+  var d = new Date(fechaOperativa() + "T12:00:00");
+  for (var i = 0; i < diasGraficoVista; i++) {
+    dias.unshift(d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"));
+    d.setDate(d.getDate() - 1);
   }
+  return dias; // más antiguo primero
+}
 
-  var pct      = meta > 0 ? Math.min((acum / meta) * 100, 100) : 0;
-  var pctReal  = meta > 0 ? ((acum / meta) * 100).toFixed(1) : "0.0";
-  var falta    = Math.max(meta - acum, 0);
-  var barColor = pct >= 80 ? "var(--green-dk)" : pct >= 50 ? "var(--amber)" : "var(--red)";
+function totalVentasDiaSucursal(snapTotal, fecha) {
+  var total = 0;
+  if (!snapTotal || !snapTotal.exists()) return total;
+  var sucSnap = snapTotal.child(fecha).child(sucursalActual);
+  if (!sucSnap.exists()) return total;
+  sucSnap.forEach(function(regSnap) {
+    var r = regSnap.val();
+    if (r.tipo === "ventas") total += r.totalVentas || 0;
+    if (!r.tipo)             total += r.totalIngresos || 0;
+  });
+  return total;
+}
 
-  var hoy    = new Date();
-  var ultimo = new Date(hoy.getFullYear(), hoy.getMonth() + 1, 0).getDate();
-  var transcurridos = 0, restantes = 0;
-  for (var d = 1; d <= ultimo; d++) {
-    if (new Date(hoy.getFullYear(), hoy.getMonth(), d).getDay() === 0) continue;
-    if (d <= hoy.getDate()) transcurridos++;
-    else restantes++;
-  }
-  var promReq  = restantes > 0 && falta > 0 ? falta / restantes : 0;
-  var promReal = transcurridos > 0 ? acum / transcurridos : 0;
+function renderGraficoSucursal(snapTotal) {
+  if (!sucursalActual || !window.Chart) return;
 
-  document.getElementById("obj-suc-pct").textContent           = pctReal + "%";
-  document.getElementById("obj-suc-pct").style.color           = barColor;
-  document.getElementById("obj-suc-bar-fill").style.width      = pct + "%";
-  document.getElementById("obj-suc-bar-fill").style.background = barColor;
-  document.getElementById("obj-suc-acum").textContent          = fmtObj(acum);
-  document.getElementById("obj-suc-meta").textContent          = "Obj: " + fmtObj(meta);
+  var dias   = diasGraficoVentasSucursal();
+  var labels = dias.map(function(f) { return f.slice(8, 10) + "/" + f.slice(5, 7); });
+  var data   = dias.map(function(f) { return totalVentasDiaSucursal(snapTotal, f); });
+  var total  = data.reduce(function(a, b) { return a + b; }, 0);
+  var mobile = window.innerWidth < 768;
 
-  var promEl = document.getElementById("obj-suc-prom");
-  if (acum >= meta && meta > 0) {
-    promEl.innerHTML = '<span style="color:var(--green-dk);font-weight:700">✓ Objetivo alcanzado</span>';
-  } else if (restantes === 0) {
-    promEl.innerHTML = '<span style="color:var(--red)">Sin días hábiles restantes</span>';
-  } else {
-    var promColor = promReq <= promReal ? "var(--green-dk)"
-      : promReq <= promReal * 1.3 ? "var(--amber)" : "var(--red)";
-    promEl.innerHTML =
-      '<span>Req: <strong style="color:' + promColor + '">' + fmtObj(Math.ceil(promReq)) + '/día</strong></span>' +
-      '<span>' + restantes + ' días · Real: ' + fmtObj(Math.round(promReal)) + '/día</span>';
-  }
+  var totalEl = document.getElementById("ventas-chart-total");
+  if (totalEl) totalEl.innerHTML = "Total período: <strong>" + fmt(total) + "</strong>";
+
+  if (chartVentasSuc) { chartVentasSuc.destroy(); chartVentasSuc = null; }
+
+  chartVentasSuc = new Chart(document.getElementById("chart-ventas-suc"), {
+    type: "bar",
+    data: {
+      labels: labels,
+      datasets: [{
+        label: "Ventas",
+        data: data,
+        backgroundColor: "rgba(0,200,83,.75)",
+        hoverBackgroundColor: "#009c40",
+        borderRadius: 4,
+        maxBarThickness: 26
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: "#0a0a0a",
+          titleFont: { family: "Space Grotesk", size: 11 },
+          bodyFont: { family: "JetBrains Mono", size: 11 },
+          padding: 8,
+          callbacks: {
+            label: function(ctx) { return fmt(ctx.raw); }
+          }
+        }
+      },
+      scales: {
+        x: {
+          grid: { display: false },
+          border: { display: false },
+          ticks: {
+            color: "#888880",
+            autoSkip: true,
+            maxTicksLimit: mobile ? 6 : 12,
+            maxRotation: 0,
+            font: { family: "Space Grotesk", size: mobile ? 8 : 10 }
+          }
+        },
+        y: {
+          beginAtZero: true,
+          grid: { color: "#f0f0ed" },
+          border: { display: false },
+          ticks: {
+            color: "#888880",
+            maxTicksLimit: mobile ? 5 : 7,
+            font: { family: "JetBrains Mono", size: mobile ? 8 : 10 },
+            callback: function(v) { return fmtObj(v); }
+          }
+        }
+      }
+    }
+  });
 }
 
 // ===================== RESUMEN DEL DÍA =====================
@@ -1150,7 +1174,6 @@ function conectarFirebase(sucursal) {
   if (cierreRef)     { cierreRef.off();     cierreRef     = null; }
   if (cierresAllRef) { cierresAllRef.off(); cierresAllRef = null; }
   if (connRef)       { connRef.off();       connRef       = null; }
-  if (objetivoRef)   { objetivoRef.off();   objetivoRef   = null; }
 
   try {
     // Registros de hoy — resumen del día
@@ -1170,10 +1193,10 @@ function conectarFirebase(sucursal) {
       document.getElementById("resumen-lista").innerHTML = '<div class="empty-state">Sin conexión a Firebase.</div>';
     });
 
-    // Registros históricos + saldo del día + objetivo
+    // Registros históricos + saldo del día
     saldoRef = firebase.database().ref("registros");
     saldoRef.on("value", function(snapTotal) {
-      lastSnapTotal = snapTotal; // cachear para re-renders por cambio de objetivo
+      lastSnapTotal = snapTotal; // cachear para re-renders
 
       // Historial: últimos 7/15/30 días
       var diasHist = ultimosDiasCalendarioSucursal();
@@ -1197,14 +1220,7 @@ function conectarFirebase(sucursal) {
       actualizarSaldoBanner(saldoSistema);
       var sistemaEl = document.getElementById("cierre-saldo-sistema");
       if (sistemaEl) sistemaEl.textContent = fmt(saldoSistema);
-      renderObjetivoSucursal(snapTotal);
-    });
-
-    // Objetivo del mes desde Firebase — path por mes para aislar histórico
-    objetivoRef = firebase.database().ref("config/objetivos/" + mesOperativo() + "/" + sucursal);
-    objetivoRef.on("value", function(snap) {
-      metaObjetivo = snap.exists() ? (snap.val() || 0) : (OBJETIVOS_DEFAULT[sucursal] || 0);
-      renderObjetivoSucursal(lastSnapTotal);
+      renderGraficoSucursal(snapTotal);
     });
 
     // Todos los cierres de esta sucursal — busca el último registrado
@@ -1296,6 +1312,14 @@ document.addEventListener("DOMContentLoaded", function() {
   document.getElementById("btn-guardar-ventas").addEventListener("click", guardarVentas);
   document.getElementById("btn-guardar-mov").addEventListener("click", guardarMovimientos);
   document.getElementById("btn-guardar-merma").addEventListener("click", guardarMerma);
+
+  document.getElementById("ventas-chart-range").addEventListener("click", function(e) {
+    var button = e.target.closest("button[data-days]");
+    if (!button) return;
+    diasGraficoVista = parseInt(button.getAttribute("data-days"), 10);
+    document.querySelectorAll("#ventas-chart-range button").forEach(function(item) { item.classList.toggle("active", item === button); });
+    if (lastSnapTotal) renderGraficoSucursal(lastSnapTotal);
+  });
 
   document.getElementById("historial-range").addEventListener("click", function(e) {
     var button = e.target.closest("button[data-days]");

@@ -79,6 +79,7 @@ var objetivosView      = "cards";
 var periodHome         = "hoy";
 var periodHomeDesde    = "";
 var periodHomeHasta    = "";
+var lineasOcultas      = {}; // { SUCURSAL: true } — visibilidad de líneas del gráfico de ingresos
 var todosObjetivos     = {}; // { "YYYY-MM": { SUCURSAL: monto } }
 var sueldosSortCol     = "nombre";
 var sueldosSortDir     = "asc";
@@ -540,9 +541,14 @@ function renderSucGrid(fechas) {
     totalIng += ing;
     totalEg  += eg;
 
+    var oculta = !!lineasOcultas[suc];
     var card = document.createElement("div");
-    card.className = "suc-card";
+    card.className = "suc-card" + (oculta ? " suc-card-off" : "");
     card.setAttribute("data-suc", suc);
+    card.setAttribute("role", "button");
+    card.setAttribute("tabindex", "0");
+    card.setAttribute("aria-pressed", oculta ? "false" : "true");
+    card.title = oculta ? "Mostrar " + suc + " en el gráfico" : "Ocultar " + suc + " del gráfico";
     card.innerHTML =
       '<div class="suc-name">' + suc + '</div>' +
       '<div class="suc-row"><span class="sr-label">Ingresos</span><span class="sr-val ing">' + fmtM(ing) + '</span></div>' +
@@ -551,6 +557,19 @@ function renderSucGrid(fechas) {
       '<div class="sr-regs">' + totalCargas + (totalCargas === 1 ? " carga" : " cargas") + '</div>';
     grid.appendChild(card);
   });
+
+  grid.onclick = function(e) {
+    var card = e.target.closest(".suc-card");
+    if (!card) return;
+    toggleSucursalLinea(card.getAttribute("data-suc"));
+  };
+  grid.onkeydown = function(e) {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    var card = e.target.closest(".suc-card");
+    if (!card) return;
+    e.preventDefault();
+    toggleSucursalLinea(card.getAttribute("data-suc"));
+  };
 
   document.getElementById("global-ing").textContent = fmtM(totalIng);
   document.getElementById("global-eg").textContent  = fmtM(totalEg);
@@ -714,6 +733,54 @@ function chartLegendPosition(desktopPosition) {
   return window.innerWidth < 768 ? "bottom" : (desktopPosition || "top");
 }
 
+function hexToRgba(hex, alpha) {
+  var n = parseInt(String(hex).replace("#", ""), 16);
+  return "rgba(" + ((n >> 16) & 255) + "," + ((n >> 8) & 255) + "," + (n & 255) + "," + alpha + ")";
+}
+
+function distanciaASegmento(px, py, x1, y1, x2, y2) {
+  var dx = x2 - x1, dy = y2 - y1;
+  if (!dx && !dy) return Math.sqrt(Math.pow(px - x1, 2) + Math.pow(py - y1, 2));
+  var t = ((px - x1) * dx + (py - y1) * dy) / (dx * dx + dy * dy);
+  t = Math.max(0, Math.min(1, t));
+  var cx = x1 + t * dx, cy = y1 + t * dy;
+  return Math.sqrt(Math.pow(px - cx, 2) + Math.pow(py - cy, 2));
+}
+
+function gradienteAreaSucursal(chart, color, alpha) {
+  var area = chart.chartArea;
+  if (!area) return hexToRgba(color, alpha);
+  var g = chart.ctx.createLinearGradient(0, area.top, 0, area.bottom);
+  g.addColorStop(0, hexToRgba(color, alpha));
+  g.addColorStop(1, hexToRgba(color, 0));
+  return g;
+}
+
+function actualizarEstadoSucCards() {
+  var grid = document.getElementById("suc-grid-home");
+  if (!grid) return;
+  grid.querySelectorAll(".suc-card").forEach(function(card) {
+    var suc   = card.getAttribute("data-suc");
+    var oculta = !!lineasOcultas[suc];
+    card.classList.toggle("suc-card-off", oculta);
+    card.setAttribute("aria-pressed", oculta ? "false" : "true");
+    card.title = oculta ? "Mostrar " + suc + " en el gráfico" : "Ocultar " + suc + " del gráfico";
+  });
+}
+
+function toggleSucursalLinea(suc) {
+  if (!suc) return;
+  lineasOcultas[suc] = !lineasOcultas[suc];
+  actualizarEstadoSucCards();
+  if (charts.linea) {
+    var idx = SUCURSALES.indexOf(suc);
+    if (idx >= 0) {
+      charts.linea.setDatasetVisibility(idx, !lineasOcultas[suc]);
+      charts.linea.update();
+    }
+  }
+}
+
 function renderChartsHome(fechas) {
   if (!fechas) fechas = getFechasHome();
 
@@ -728,33 +795,170 @@ function renderChartsHome(fechas) {
   var subtitleLinea = document.querySelector("#section-home .chart-subtitle");
   if (subtitleLinea) subtitleLinea.textContent = "Ingresos — " + periodLabel;
 
-  var tooltipBase = { backgroundColor: "#1a1a1a", borderColor: "#2a2a2a", borderWidth: 1, titleColor: "#f0f0f0", bodyColor: "#666" };
   var tickSize = window.innerWidth < 768 ? 9 : 10;
   var scalesBase  = {
     x: { ticks: { color: "#555", autoSkip: true, maxTicksLimit: window.innerWidth < 768 ? 7 : 12, font: { size: tickSize } }, grid: { color: "#1f1f1f" } },
     y: { ticks: { color: "#555", font: { size: tickSize }, callback: function(v) { return fmtM(v); } }, grid: { color: "#1f1f1f" } }
   };
-  var legendBase  = { position: chartLegendPosition("top"), labels: { color: "#888", font: { size: 10, family: "Space Grotesk" }, boxWidth: 9, usePointStyle: true, padding: 8 } };
 
   if (!fechas.length) return;
 
+  // Sucursal enfocada al hacer hover sobre una línea o sobre la leyenda
+  var focusIdx = null;
+  function focusActivo(chart) {
+    return focusIdx !== null && chart.isDatasetVisible(focusIdx) ? focusIdx : null;
+  }
+  function colorLinea(chart, idx) {
+    var f = focusActivo(chart);
+    return (f === null || f === idx) ? COLORS[SUCURSALES[idx]] : hexToRgba(COLORS[SUCURSALES[idx]], 0.15);
+  }
+
   var labels   = fechas.map(function(d) { return d.slice(5); });
-  var datasets = SUCURSALES.map(function(suc) {
+  var datasets = SUCURSALES.map(function(suc, idx) {
     return {
       label: suc,
       data:  fechas.map(function(f) { return sumField(f, suc, "totalIngresos"); }),
-      borderColor: COLORS[suc], backgroundColor: COLORS[suc] + "22",
-      borderWidth: 2.5, pointRadius: 3, pointBackgroundColor: COLORS[suc],
-      fill: false, tension: 0.3
+      borderColor: function(ctx) { return colorLinea(ctx.chart, idx); },
+      backgroundColor: function(ctx) {
+        var f = focusActivo(ctx.chart);
+        var alpha = f === null ? 0.2 : (f === idx ? 0.3 : 0.03);
+        return gradienteAreaSucursal(ctx.chart, COLORS[suc], alpha);
+      },
+      borderWidth: function(ctx) { return focusActivo(ctx.chart) === idx ? 3 : 2.5; },
+      pointRadius: 2.5,
+      pointHoverRadius: 5,
+      pointBackgroundColor: function(ctx) { return colorLinea(ctx.chart, idx); },
+      pointBorderColor: "#0a0a0a",
+      pointBorderWidth: 1.5,
+      fill: true,
+      cubicInterpolationMode: "monotone",
+      tension: 0.35,
+      hidden: !!lineasOcultas[suc]
     };
   });
+
+  var tooltipBase = {
+    backgroundColor: "#141414",
+    borderColor: "#2a2a2a",
+    borderWidth: 1,
+    titleColor: "#f0f0f0",
+    bodyColor: "#c9c9c9",
+    footerColor: "#888",
+    padding: 10,
+    cornerRadius: 8,
+    boxWidth: 8,
+    boxHeight: 8,
+    usePointStyle: true,
+    mode: "index",
+    intersect: false,
+    position: "nearest",
+    itemSort: function(a, b) { return (b.raw || 0) - (a.raw || 0); },
+    callbacks: {
+      labelColor: function(ctx) {
+        var c = COLORS[ctx.dataset.label];
+        return { borderColor: c, backgroundColor: c, borderWidth: 1 };
+      },
+      label: function(ctx) { return "  " + ctx.dataset.label + ": " + fmtFull(ctx.raw); },
+      footer: function(items) {
+        if (!items.length) return "";
+        var total = items.reduce(function(a, it) { return a + (it.raw || 0); }, 0);
+        return "Total: " + fmtFull(total);
+      }
+    }
+  };
+
+  var legendBase = {
+    position: chartLegendPosition("top"),
+    labels: {
+      boxWidth: 9,
+      usePointStyle: true,
+      padding: 10,
+      font: { size: 10, family: "Space Grotesk" },
+      generateLabels: function(chart) {
+        var f = focusActivo(chart);
+        return SUCURSALES.map(function(suc, idx) {
+          var oculta = !!lineasOcultas[suc];
+          var atenuada = f !== null && f !== idx;
+          return {
+            text: suc,
+            fillStyle: oculta ? "#333" : COLORS[suc],
+            strokeStyle: oculta ? "#333" : COLORS[suc],
+            lineWidth: 0,
+            pointStyle: "circle",
+            datasetIndex: idx,
+            hidden: oculta,
+            fontColor: oculta ? "#444" : (atenuada ? "#4a4a4a" : "#aaa"),
+            color: oculta ? "#444" : (atenuada ? "#4a4a4a" : "#aaa")
+          };
+        });
+      }
+    },
+    onClick: function(e, item, legend) {
+      if (!item) return;
+      focusIdx = null;
+      toggleSucursalLinea(SUCURSALES[item.datasetIndex]);
+    },
+    onHover: function(e, item, legend) {
+      var chart = legend.chart;
+      var idx = item ? item.datasetIndex : null;
+      var nuevo = (idx !== null && chart.isDatasetVisible(idx)) ? idx : null;
+      if (nuevo !== focusIdx) {
+        focusIdx = nuevo;
+        chart.update("none");
+      }
+      if (e && e.native) e.native.target.style.cursor = item ? "pointer" : "default";
+    },
+    onLeave: function(e, item, legend) {
+      var chart = legend.chart;
+      if (focusIdx !== null) {
+        focusIdx = null;
+        chart.update("none");
+      }
+      if (e && e.native) e.native.target.style.cursor = "default";
+    }
+  };
 
   if (charts.linea) charts.linea.destroy();
   charts.linea = new Chart(document.getElementById("chart-linea"), {
     type: "line",
     data: { labels: labels, datasets: datasets },
-    options: { responsive: true, plugins: { legend: legendBase, tooltip: tooltipBase }, scales: scalesBase }
+    options: {
+      responsive: true,
+      interaction: { mode: "index", intersect: false },
+      onHover: function(event, activeElements, chart) {
+        var nearest = null, minDist = 12;
+        for (var i = 0; i < SUCURSALES.length; i++) {
+          if (!chart.isDatasetVisible(i)) continue;
+          var pts = chart.getDatasetMeta(i).data;
+          if (!pts || !pts.length) continue;
+          if (pts.length === 1) {
+            var d0 = distanciaASegmento(event.x, event.y, pts[0].x, pts[0].y, pts[0].x, pts[0].y);
+            if (d0 < minDist) { minDist = d0; nearest = i; }
+            continue;
+          }
+          for (var j = 0; j < pts.length - 1; j++) {
+            var d = distanciaASegmento(event.x, event.y, pts[j].x, pts[j].y, pts[j + 1].x, pts[j + 1].y);
+            if (d < minDist) { minDist = d; nearest = i; }
+          }
+        }
+        if (nearest !== focusIdx) {
+          focusIdx = nearest;
+          chart.update("none");
+        }
+      },
+      plugins: { legend: legendBase, tooltip: tooltipBase },
+      scales: scalesBase
+    }
   });
+
+  charts.linea.canvas.onmouseleave = function() {
+    if (focusIdx !== null && charts.linea) {
+      focusIdx = null;
+      charts.linea.update("none");
+    }
+  };
+
+  actualizarEstadoSucCards();
 
   var totPeriod = SUCURSALES.map(function(suc) {
     return fechas.reduce(function(a, f) { return a + sumField(f, suc, "totalIngresos"); }, 0);

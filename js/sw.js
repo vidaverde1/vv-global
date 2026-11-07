@@ -1,5 +1,5 @@
 // Service Worker — VV Global PWA
-const CACHE_NAME = "vv-global-v29";
+const CACHE_NAME = "vv-global-v33";
 const BASE = (self.location.pathname.replace(/\/js\/sw\.js$/, "") || "/").replace(/\/$/, "") || "/";
 const APP_BASE = BASE === "/" ? "" : BASE;
 

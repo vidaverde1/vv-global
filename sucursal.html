@@ -5,13 +5,14 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Vida Verde - Sucursal</title>
-  <link rel="stylesheet" href="styles/sucursal.css?v=20261009-2">
+  <link rel="stylesheet" href="styles/sucursal.css?v=20261107-2">
   <link rel="manifest" href="manifest-sucursal.json">
   <meta name="theme-color" content="#ffffff">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="VV Sucursal">
   <link rel="apple-touch-icon" href="icons/icon-sucursal-192.png">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
@@ -253,20 +254,20 @@
             </div>
           </div>
 
-          <!-- OBJETIVO DEL MES -->
-          <div class="obj-suc-card" id="obj-suc-card">
-            <div class="obj-suc-header">
-              <span class="obj-suc-titulo">🎯 Objetivo del mes</span>
-              <span class="obj-suc-pct" id="obj-suc-pct">—</span>
+          <!-- VENTAS DE LA SUCURSAL -->
+          <div class="ventas-chart-card" id="ventas-chart-card">
+            <div class="ventas-chart-header">
+              <span class="ventas-chart-titulo">📈 Ventas de la sucursal</span>
+              <div class="ventas-chart-range" id="ventas-chart-range">
+                <button type="button" class="active" data-days="7">7 días</button>
+                <button type="button" data-days="15">15 días</button>
+                <button type="button" data-days="30">30 días</button>
+              </div>
             </div>
-            <div class="obj-suc-bar-bg">
-              <div class="obj-suc-bar-fill" id="obj-suc-bar-fill"></div>
+            <div class="ventas-chart-canvas-wrap">
+              <canvas id="chart-ventas-suc"></canvas>
             </div>
-            <div class="obj-suc-nums">
-              <span class="obj-suc-acum" id="obj-suc-acum">—</span>
-              <span class="obj-suc-meta" id="obj-suc-meta">—</span>
-            </div>
-            <div class="obj-suc-prom" id="obj-suc-prom"></div>
+            <div class="ventas-chart-total" id="ventas-chart-total">—</div>
           </div>
 
         </div><!-- /form-col -->
@@ -321,8 +322,8 @@
   </div>
 
   <div class="toast" id="toast"></div>
-  <script src="js/fecha-input.js?v=20261014-2"></script>
-  <script src="js/sucursal.js?v=20261014-1"></script>
+  <script src="js/fecha-input.js?v=20261107-2"></script>
+  <script src="js/sucursal.js?v=20261107-2"></script>
   <script>
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("./js/sw.js");
