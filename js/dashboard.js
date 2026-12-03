@@ -19,6 +19,8 @@ var RUBROS_ING = [
   { id: "linkpago",      label: "Link de Pago" }
 ];
 
+var MEDIOS_COLORS = ["#00e676", "#4da6ff", "#f0a500", "#c084fc", "#ff6b6b", "#2dd4bf", "#f472b6"];
+
 var RUBROS_EG = [
   { id: "proveedores",        label: "Proveedores" },
   { id: "insumos",            label: "Insumos" },
@@ -72,6 +74,10 @@ var sectionActual     = "home";
 var periodEgresos     = "7";
 var periodMerma       = "mes";
 var periodHist        = "semana";
+var periodSemanal     = "mes";
+var semanalDesde      = "";
+var semanalHasta      = "";
+var semanalCache      = null;
 var viewParticipacion = "donut"; // "donut" | "bar"
 var facturasMesViendo  = null;    // se inicializa en initFacturas()
 var objetivosMesViendo = null;    // se inicializa en initObjetivosModal()
@@ -312,6 +318,8 @@ function mesAnterior() {
 
 function fmtM(n) {
   if (!n && n !== 0) return "—";
+  n = Number(n);
+  n = window.VVCore ? VVCore.roundMoney(n) : n;
   if (Math.abs(n) >= 1000000) return "$" + (n / 1000000).toFixed(2) + "M";
   if (Math.abs(n) >= 1000)    return "$" + (n / 1000).toFixed(0) + "K";
   return "$" + Number(n).toLocaleString("es-AR");
@@ -319,6 +327,8 @@ function fmtM(n) {
 
 function fmtFull(n) {
   if (!n && n !== 0) return "—";
+  n = Number(n);
+  n = window.VVCore ? VVCore.roundMoney(n) : n;
   return "$" + Number(n).toLocaleString("es-AR");
 }
 
@@ -326,46 +336,59 @@ function fmtFull(n) {
 
 // Ingresos de un registro (soporta formato nuevo y viejo)
 function regIngresos(r) {
-  if (r.tipo === "ventas")      return r.totalVentas   || 0;
-  if (r.tipo === "movimientos") return r.totalIngInter  || 0;
+  if (r.tipo === "ventas")      return Number(r.totalVentas)   || 0;
+  if (r.tipo === "movimientos") return Number(r.totalIngInter)  || 0;
   if (r.tipo === "merma")       return 0;
-  return r.totalIngresos || 0; // formato viejo
+  return Number(r.totalIngresos) || 0; // formato viejo
 }
 
 // Egresos de un registro
 function regEgresos(r) {
   if (r.tipo === "ventas")      return 0;
   if (r.tipo === "merma")       return 0;
-  if (r.tipo === "movimientos") return r.totalEgresos || 0;
-  return r.totalEgresos || 0; // formato viejo
+  if (r.tipo === "movimientos") return Number(r.totalEgresos) || 0;
+  return Number(r.totalEgresos) || 0; // formato viejo
 }
 
 function getRegs(fecha, suc) {
   return (allData[fecha] && allData[fecha][suc]) ? allData[fecha][suc] : [];
 }
 
+var aggCache = { field: {}, rubro: {} };
+function clearAggCache() { aggCache = { field: {}, rubro: {} }; }
+
 function sumField(fecha, suc, campo) {
-  return getRegs(fecha, suc).reduce(function(a, r) {
+  var key = fecha + "|" + suc + "|" + campo;
+  if (key in aggCache.field) return aggCache.field[key];
+  var total = getRegs(fecha, suc).reduce(function(a, r) {
     if (campo === "totalIngresos") return a + regIngresos(r);
     if (campo === "totalEgresos")  return a + regEgresos(r);
-    return a + (r[campo] || 0);
+    return a + (Number(r[campo]) || 0);
   }, 0);
+  total = window.VVCore ? VVCore.roundMoney(total) : total;
+  aggCache.field[key] = total;
+  return total;
 }
 
 function sumRubro(fecha, suc, tipo, rubroId) {
-  return getRegs(fecha, suc).reduce(function(a, r) {
+  var key = fecha + "|" + suc + "|" + tipo + "|" + rubroId;
+  if (key in aggCache.rubro) return aggCache.rubro[key];
+  var total = getRegs(fecha, suc).reduce(function(a, r) {
     if (tipo === "ingresos") {
-      if (r.tipo === "ventas"  && r.ventas   && r.ventas[rubroId])   return a + r.ventas[rubroId];
-      if (!r.tipo              && r.ingresos && r.ingresos[rubroId]) return a + r.ingresos[rubroId];
+      if (r.tipo === "ventas"  && r.ventas   && r.ventas[rubroId])   return a + (Number(r.ventas[rubroId]) || 0);
+      if (!r.tipo              && r.ingresos && r.ingresos[rubroId]) return a + (Number(r.ingresos[rubroId]) || 0);
       return a;
     }
     if (tipo === "egresos") {
-      if (r.tipo === "movimientos" && r.egresos && r.egresos[rubroId]) return a + r.egresos[rubroId];
-      if (!r.tipo                  && r.egresos && r.egresos[rubroId]) return a + r.egresos[rubroId];
+      if (r.tipo === "movimientos" && r.egresos && r.egresos[rubroId]) return a + (Number(r.egresos[rubroId]) || 0);
+      if (!r.tipo                  && r.egresos && r.egresos[rubroId]) return a + (Number(r.egresos[rubroId]) || 0);
       return a;
     }
-    return a + ((r[tipo] && r[tipo][rubroId]) ? r[tipo][rubroId] : 0);
+    return a + (Number(r[tipo] && r[tipo][rubroId]) || 0);
   }, 0);
+  total = window.VVCore ? VVCore.roundMoney(total) : total;
+  aggCache.rubro[key] = total;
+  return total;
 }
 
 function diasDeMes(mes) {
@@ -483,6 +506,9 @@ function initNav() {
   });
 
   setSidebarCollapsed(window.innerWidth <= 900);
+
+  var initial = (window.location.hash || "").replace(/^#/, "");
+  if (initial && document.getElementById("section-" + initial)) goToSection(initial);
 }
 
 function goToSection(sec) {
@@ -513,6 +539,7 @@ function goToSection(sec) {
   if (sec === "deudas")      renderDeudas();
   if (sec === "sueldos")     initSueldos();
   if (sec === "proveedores") renderProveedores();
+  try { history.replaceState(null, "", "#" + sec); } catch (e) {}
 }
 
 // ===================== SECCIÓN: HOME =====================
@@ -1420,8 +1447,13 @@ function renderFacturas() {
       var id = btn.getAttribute("data-id");
       pedirClaveAdmin().then(function(ok) {
         if (!ok) { alert("Clave incorrecta."); return; }
-        if (!confirm("¿Eliminar esta factura?")) return;
-        firebase.database().ref("facturas/" + id).remove();
+        return UI.confirm("¿Eliminar esta factura?", { danger: true }).then(function(conf) {
+          if (!conf) return;
+          return firebase.database().ref("facturas/" + id).remove().then(function() {
+            if (window.VVCore) VVCore.audit("factura.eliminar", id);
+            UI.toast("Factura eliminada.", "warn");
+          });
+        });
       });
     });
   });
@@ -1472,12 +1504,13 @@ function guardarFactura() {
   var prov   = document.getElementById("fact-proveedor").value.trim();
   var numero = document.getElementById("fact-numero").value.trim();
   var fecha  = document.getElementById("fact-fecha").value;
-  var monto  = parseFloat(document.getElementById("fact-monto").value) || 0;
+  var montoParsed = window.VVCore ? VVCore.parseAmount(document.getElementById("fact-monto").value) : { ok: true, value: parseFloat(document.getElementById("fact-monto").value) || 0, error: "" };
+  var monto  = montoParsed.value;
 
   if (!suc)   { alert("Seleccioná una sucursal."); return; }
   if (!prov)  { alert("Ingresá el proveedor."); return; }
   if (!fecha) { alert("Ingresá la fecha."); return; }
-  if (!monto) { alert("Ingresá el monto."); return; }
+  if (!montoParsed.ok || !monto) { alert(montoParsed.error || "Ingresá el monto."); return; }
 
   var btn = document.getElementById("btn-guardar-fact");
   btn.disabled    = true;
@@ -1496,6 +1529,8 @@ function guardarFactura() {
       fecha: fecha, monto: monto, timestamp: Date.now()
     })
     .then(function() {
+      if (window.VVCore) VVCore.audit("factura.crear", suc + " · " + prov + " · " + fmtFull(monto));
+      UI.toast("Factura guardada.", "ok");
       document.getElementById("fact-sucursal").value  = "";
       document.getElementById("fact-proveedor").value = "";
       document.getElementById("fact-numero").value    = "";
@@ -1873,6 +1908,55 @@ function renderHistorial(period) {
     }
   });
 
+  // Ventas por medio de pago (mismo período y sucursal)
+  var medios = RUBROS_ING.map(function(r) {
+    var total = fechas.reduce(function(a, f) {
+      return a + sucursales.reduce(function(b, suc) { return b + sumRubro(f, suc, "ingresos", r.id); }, 0);
+    }, 0);
+    return { label: r.label, total: total };
+  });
+  var totalVentas = medios.reduce(function(a, m) { return a + m.total; }, 0);
+
+  var mediosSub = document.getElementById("hist-medios-subtitle");
+  if (mediosSub) mediosSub.textContent = "Ventas por medio de pago — " + label + " · Total " + fmtFull(totalVentas);
+
+  if (charts.histMedios) charts.histMedios.destroy();
+  charts.histMedios = new Chart(document.getElementById("chart-hist-medios"), {
+    type: "bar",
+    data: {
+      labels: medios.map(function(m) { return m.label; }),
+      datasets: [{
+        label: "Ventas",
+        data: medios.map(function(m) { return m.total; }),
+        backgroundColor: medios.map(function(m, i) { return MEDIOS_COLORS[i % MEDIOS_COLORS.length] + "cc"; }),
+        borderColor:     medios.map(function(m, i) { return MEDIOS_COLORS[i % MEDIOS_COLORS.length]; }),
+        borderWidth: 1.5, borderRadius: 6, borderSkipped: false
+      }]
+    },
+    options: {
+      indexAxis: "y",
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: "#1a1a1a", borderColor: "#2a2a2a", borderWidth: 1,
+          titleColor: "#f0f0f0", bodyColor: "#c9c9c9",
+          callbacks: {
+            label: function(ctx) {
+              var pct = totalVentas > 0 ? (ctx.raw / totalVentas * 100).toFixed(1) : "0.0";
+              return "  " + fmtFull(ctx.raw) + "  (" + pct + "%)";
+            }
+          }
+        }
+      },
+      scales: {
+        x: { ticks: { color: "#555", maxTicksLimit: chartMobile ? 4 : 7, font: { size: chartMobile ? 8 : 10 }, callback: function(v) { return fmtM(v); } }, grid: { color: "#1f1f1f" } },
+        y: { ticks: { color: "#aaa", font: { size: chartMobile ? 8 : 10, family: "Space Grotesk" } }, grid: { display: false } }
+      }
+    }
+  });
+
   // Acumulado table — uses the same period (not hardcoded current month)
   var totalesEl  = document.getElementById("hist-totales-mes");
   var totGlobal  = 0;
@@ -1948,6 +2032,44 @@ function renderHistorial(period) {
   tabla.appendChild(tbl);
 }
 
+function exportHistorialCSV() {
+  var fechas = histGetFechas(periodHist);
+  var filtroSuc = document.getElementById("hist-sucursal").value;
+  var sucursales = filtroSuc ? [filtroSuc] : SUCURSALES;
+  var rows = [["Fecha"].concat(sucursales).concat(["TOTAL"])];
+  fechas.forEach(function(f) {
+    var row = [fechaDDMMAAAA(f)];
+    var total = 0;
+    sucursales.forEach(function(suc) {
+      var v = sumField(f, suc, "totalIngresos");
+      total += v;
+      row.push(v ? VVCore.roundMoney(v) : 0);
+    });
+    row.push(VVCore.roundMoney(total));
+    rows.push(row);
+  });
+  var totalRow = ["TOTAL"];
+  var global = 0;
+  sucursales.forEach(function(suc) {
+    var t = fechas.reduce(function(a, f) { return a + sumField(f, suc, "totalIngresos"); }, 0);
+    global += t;
+    totalRow.push(VVCore.roundMoney(t));
+  });
+  totalRow.push(VVCore.roundMoney(global));
+  rows.push(totalRow);
+  rows.push([]);
+  rows.push(["Ventas por medio de pago"]);
+  rows.push(["Medio", "Total"]);
+  RUBROS_ING.forEach(function(r) {
+    var t = fechas.reduce(function(a, f) {
+      return a + sucursales.reduce(function(b, suc) { return b + sumRubro(f, suc, "ingresos", r.id); }, 0);
+    }, 0);
+    rows.push([r.label, VVCore.roundMoney(t)]);
+  });
+  UI.downloadCSV("historial_" + periodHist + "_" + fechaOperativa() + ".csv", rows);
+  UI.toast("Historial exportado.", "ok");
+}
+
 function actualizarLabelHistMes() {
   var mes    = historialMesViendo || mesAnterior();
   var label  = document.getElementById("hist-mes-label");
@@ -1979,6 +2101,10 @@ function initToggleHist() {
     });
   });
   document.getElementById("hist-sucursal").addEventListener("change", function() { renderHistorial(periodHist); });
+  var histExportBtn = document.getElementById("hist-export-csv");
+  if (histExportBtn) histExportBtn.addEventListener("click", exportHistorialCSV);
+  var histPrintBtn = document.getElementById("hist-print-pdf");
+  if (histPrintBtn) histPrintBtn.addEventListener("click", function() { window.print(); });
 
   var prevBtn = document.getElementById("hist-mes-prev");
   var nextBtn = document.getElementById("hist-mes-next");
@@ -1998,35 +2124,52 @@ function initToggleHist() {
 }
 
 // ===================== SECCIÓN: SEMANAL =====================
-function semanasDelMesActual() {
-  var hoy    = new Date();
-  var anio   = hoy.getFullYear();
-  var mesN   = hoy.getMonth();
-  var primer = new Date(anio, mesN, 1);
-  var ultimo = new Date(anio, mesN + 1, 0);
-  var semanas = [], sem = 1;
-  var d = new Date(primer);
-
-  while (d <= ultimo) {
-    var desde = localDateStr(d);
-    var fin   = new Date(d);
-    fin.setDate(fin.getDate() + (6 - fin.getDay()));
-    if (fin > ultimo) fin = new Date(ultimo);
-    semanas.push({ label: "SEM " + sem, desde: desde, hasta: localDateStr(fin) });
-    sem++;
-    d = new Date(fin);
-    d.setDate(d.getDate() + 1);
-  }
-  return semanas;
+function diasEnMes(mes) {
+  var y = parseInt(mes.slice(0, 4), 10);
+  var m = parseInt(mes.slice(5, 7), 10);
+  return new Date(y, m, 0).getDate();
 }
 
-function semanaActual() {
-  var hoy     = fechaOperativa();
-  var semanas = semanasDelMesActual();
-  for (var i = 0; i < semanas.length; i++) {
-    if (hoy >= semanas[i].desde && hoy <= semanas[i].hasta) return semanas[i];
+function semanalRango() {
+  var hoy = fechaOperativa();
+  if (periodSemanal === "mes") {
+    return { desde: mesOperativo() + "-01", hasta: hoy };
   }
-  return semanas[semanas.length - 1];
+  if (periodSemanal === "anterior") {
+    var m = mesAnterior();
+    return { desde: m + "-01", hasta: m + "-" + String(diasEnMes(m)).padStart(2, "0") };
+  }
+  if (periodSemanal === "custom") {
+    if (!semanalDesde || !semanalHasta || semanalDesde > semanalHasta) {
+      return { desde: hoy, hasta: hoy };
+    }
+    return { desde: semanalDesde, hasta: semanalHasta };
+  }
+  var n = parseInt(periodSemanal, 10) || 7;
+  var fechas = ultimosDias(n);
+  return { desde: fechas[0], hasta: fechas[fechas.length - 1] };
+}
+
+function semanasEntre(desde, hasta) {
+  var semanas = [];
+  if (!desde || !hasta || desde > hasta) return semanas;
+  var ini = new Date(desde + "T12:00:00");
+  var fin = new Date(hasta + "T12:00:00");
+  var dow = ini.getDay();
+  var offset = dow === 0 ? 6 : dow - 1;
+  var cursor = new Date(ini);
+  cursor.setDate(cursor.getDate() - offset);
+  var idx = 1;
+  while (cursor <= fin) {
+    var wEnd = new Date(cursor);
+    wEnd.setDate(wEnd.getDate() + 6);
+    var start = cursor < ini ? new Date(ini) : new Date(cursor);
+    var end   = wEnd > fin  ? new Date(fin) : wEnd;
+    semanas.push({ label: "SEM " + idx, desde: localDateStr(start), hasta: localDateStr(end) });
+    cursor.setDate(cursor.getDate() + 7);
+    idx++;
+  }
+  return semanas;
 }
 
 function renderSemanal() {
@@ -2034,26 +2177,38 @@ function renderSemanal() {
   var ventTbody = document.getElementById("semanal-ventas-tbody");
   if (!compTbody || !ventTbody) return;
 
-  var semanas  = semanasDelMesActual();
-  var semHoy   = semanaActual();
-  var facturas = allFacturas || [];
+  var rango     = semanalRango();
+  var semanas   = semanasEntre(rango.desde, rango.hasta);
+  var filtroSuc = ((document.getElementById("semanal-filtro-sucursal") || {}).value) || "";
+  var sucursales = filtroSuc ? [filtroSuc] : SUCURSALES;
+  var facturas  = allFacturas || [];
+  var hoy       = fechaOperativa();
+
+  var compSub = document.getElementById("semanal-compras-sub");
+  if (compSub) compSub.textContent = "Facturas + egresos insumos/proveedores · " + (filtroSuc || "todas las sucursales");
+  var ventSub = document.getElementById("semanal-ventas-sub");
+  if (ventSub) ventSub.textContent = "Todos los medios de pago · " + (filtroSuc || "todas las sucursales");
 
   // Compras: facturas + egresos proveedores/insumos
   var comprasSems = semanas.map(function(s) {
     var factTotal = facturas
-      .filter(function(f) { return f.fecha && f.fecha >= s.desde && f.fecha <= s.hasta; })
+      .filter(function(f) {
+        if (!f.fecha || f.fecha < s.desde || f.fecha > s.hasta) return false;
+        if (filtroSuc && f.sucursal !== filtroSuc) return false;
+        return true;
+      })
       .reduce(function(a, f) { return a + (Number(f.monto) || 0); }, 0);
     var egTotal = 0;
     Object.keys(allData).forEach(function(fecha) {
       if (fecha < s.desde || fecha > s.hasta) return;
-      SUCURSALES.forEach(function(suc) {
+      sucursales.forEach(function(suc) {
         getRegs(fecha, suc).forEach(function(r) {
           var eg = (r.tipo === "movimientos" || !r.tipo) ? (r.egresos || {}) : {};
           egTotal += (eg["proveedores"] || 0) + (eg["insumos"] || 0);
         });
       });
     });
-    return { label: s.label, desde: s.desde, facturas: factTotal, egresos: egTotal, total: factTotal + egTotal };
+    return { label: s.label, desde: s.desde, hasta: s.hasta, facturas: factTotal, egresos: egTotal, total: factTotal + egTotal };
   });
 
   // Ventas: todos los medios de pago
@@ -2061,7 +2216,7 @@ function renderSemanal() {
     var efectivo = 0, digital = 0;
     Object.keys(allData).forEach(function(fecha) {
       if (fecha < s.desde || fecha > s.hasta) return;
-      SUCURSALES.forEach(function(suc) {
+      sucursales.forEach(function(suc) {
         getRegs(fecha, suc).forEach(function(r) {
           var v = (r.tipo === "ventas") ? (r.ventas || {}) : (!r.tipo ? (r.ingresos || {}) : {});
           efectivo += v["efectivo"]      || 0;
@@ -2071,22 +2226,27 @@ function renderSemanal() {
         });
       });
     });
-    return { label: s.label, desde: s.desde, efectivo: efectivo, digital: digital, total: efectivo + digital };
+    return { label: s.label, desde: s.desde, hasta: s.hasta, efectivo: efectivo, digital: digital, total: efectivo + digital };
   });
 
-  var compSemActual = comprasSems.find(function(s) { return s.desde === semHoy.desde; }) || { total: 0 };
-  var ventSemActual = ventasSems.find(function(s)  { return s.desde === semHoy.desde; }) || { total: 0 };
-  document.getElementById("semanal-compras-total").textContent = fmtFull(compSemActual.total);
-  document.getElementById("semanal-ventas-total").textContent  = fmtFull(ventSemActual.total);
+  var compTotal = comprasSems.reduce(function(a, s) { return a + s.total; }, 0);
+  var ventTotal = ventasSems.reduce(function(a, s) { return a + s.total; }, 0);
+  semanalCache = { semanas: semanas, compras: comprasSems, ventas: ventasSems, sucursal: filtroSuc };
+  document.getElementById("semanal-compras-total").textContent = fmtFull(compTotal);
+  document.getElementById("semanal-ventas-total").textContent  = fmtFull(ventTotal);
 
   function renderSemTabla(tbody, sems, cols) {
     tbody.innerHTML = "";
+    if (!sems.length) {
+      tbody.innerHTML = '<tr><td colspan="' + (cols.length + 2) + '" style="text-align:center;color:var(--muted);padding:14px">Sin semanas para el período.</td></tr>';
+      return;
+    }
     sems.forEach(function(s) {
-      var activo = s.desde === semHoy.desde;
+      var activo = hoy >= s.desde && hoy <= s.hasta;
       var tr = document.createElement("tr");
       if (activo) tr.className = "semanal-row-actual";
       tr.innerHTML =
-        '<td><span class="semanal-sem-label">' + s.label + '</span>' +
+        '<td><span class="semanal-sem-label" title="' + fechaDDMMAAAA(s.desde) + ' → ' + fechaDDMMAAAA(s.hasta) + '">' + s.label + '</span>' +
         (activo ? ' <span class="semanal-badge-actual">actual</span>' : '') + '</td>' +
         cols.map(function(k) {
           return '<td class="semanal-td-num">' + (s[k] ? fmtM(s[k]) : '—') + '</td>';
@@ -2100,7 +2260,56 @@ function renderSemanal() {
   renderSemTabla(ventTbody, ventasSems,  ["efectivo", "digital"]);
 }
 
+function exportSemanalCSV() {
+  if (!semanalCache || !semanalCache.semanas.length) { UI.toast("No hay datos para exportar.", "error"); return; }
+  var rows = [["Resumen semanal", semanalCache.sucursal || "Todas las sucursales"]];
+  rows.push([]);
+  rows.push(["Compras", "Semana", "Desde", "Hasta", "Facturas", "Egresos", "Total"]);
+  semanalCache.compras.forEach(function(s) {
+    rows.push(["", s.label, s.desde, s.hasta, VVCore.roundMoney(s.facturas), VVCore.roundMoney(s.egresos), VVCore.roundMoney(s.total)]);
+  });
+  rows.push([]);
+  rows.push(["Ventas", "Semana", "Desde", "Hasta", "Efectivo", "Digital", "Total"]);
+  semanalCache.ventas.forEach(function(s) {
+    rows.push(["", s.label, s.desde, s.hasta, VVCore.roundMoney(s.efectivo), VVCore.roundMoney(s.digital), VVCore.roundMoney(s.total)]);
+  });
+  UI.downloadCSV("resumen_semanal_" + fechaOperativa() + ".csv", rows);
+  UI.toast("Resumen semanal exportado.", "ok");
+}
+
 function initSemanal() {
+  var selPeriodo = document.getElementById("semanal-filtro-periodo");
+  var selSuc     = document.getElementById("semanal-filtro-sucursal");
+  var customWrap = document.getElementById("semanal-custom-range");
+  var inputDesde = document.getElementById("semanal-desde");
+  var inputHasta = document.getElementById("semanal-hasta");
+  var hoy = fechaOperativa();
+  if (inputDesde) inputDesde.value = hoy;
+  if (inputHasta) inputHasta.value = hoy;
+  semanalDesde = hoy;
+  semanalHasta = hoy;
+
+  if (selPeriodo) selPeriodo.addEventListener("change", function() {
+    periodSemanal = selPeriodo.value;
+    if (customWrap) customWrap.classList.toggle("hidden", periodSemanal !== "custom");
+    renderSemanal();
+  });
+  if (selSuc) selSuc.addEventListener("change", renderSemanal);
+  [inputDesde, inputHasta].forEach(function(input) {
+    if (!input) return;
+    input.addEventListener("change", function() {
+      periodSemanal = "custom";
+      if (selPeriodo) selPeriodo.value = "custom";
+      if (customWrap) customWrap.classList.remove("hidden");
+      semanalDesde = inputDesde ? inputDesde.value : "";
+      semanalHasta = inputHasta ? inputHasta.value : "";
+      renderSemanal();
+    });
+  });
+
+  var semExportBtn = document.getElementById("semanal-export-csv");
+  if (semExportBtn) semExportBtn.addEventListener("click", exportSemanalCSV);
+
   document.querySelectorAll(".semanal-ver-mas").forEach(function(btn) {
     btn.addEventListener("click", function() { goToSection(btn.getAttribute("data-goto")); });
   });
@@ -2205,10 +2414,11 @@ function guardarDeuda() {
   var cat   = document.getElementById("deuda-categoria").value;
   var sucursal = document.getElementById("deuda-sucursal").value;
   var desc  = document.getElementById("deuda-descripcion").value.trim();
-  var monto = parseFloat(document.getElementById("deuda-monto").value) || 0;
+  var montoParsed = window.VVCore ? VVCore.parseAmount(document.getElementById("deuda-monto").value) : { ok: true, value: parseFloat(document.getElementById("deuda-monto").value) || 0, error: "" };
+  var monto = montoParsed.value;
 
   if (!cat)   { alert("Seleccioná una categoría."); return; }
-  if (!monto) { alert("Ingresá el monto."); return; }
+  if (!montoParsed.ok || !monto) { alert(montoParsed.error || "Ingresá el monto."); return; }
 
   var btn = document.getElementById("btn-guardar-deuda");
   btn.disabled    = true;
@@ -2228,6 +2438,8 @@ function guardarDeuda() {
       fecha: today(), timestamp: Date.now(), pagos: []
     })
     .then(function() {
+      if (window.VVCore) VVCore.audit("deuda.crear", cat + " · " + fmtFull(monto));
+      UI.toast("Deuda registrada.", "ok");
       document.getElementById("deuda-categoria").value   = "";
       document.getElementById("deuda-descripcion").value = "";
       document.getElementById("deuda-monto").value       = "";
@@ -2282,9 +2494,10 @@ function abonarDeuda(id, montoActual) {
   }
 
   function confirmar() {
-    var abono = parseFloat(montoInput.value);
-    if (!abono || abono <= 0 || abono > montoActual) {
-      errEl.textContent = abono > montoActual ? "El monto supera la deuda actual." : "Ingresá un monto válido.";
+    var parsed = window.VVCore ? VVCore.parseAmount(montoInput.value) : { ok: true, value: parseFloat(montoInput.value) || 0, error: "" };
+    var abono = parsed.value;
+    if (!parsed.ok || !abono || abono > montoActual) {
+      errEl.textContent = abono > montoActual ? "El monto supera la deuda actual." : (parsed.error || "Ingresá un monto válido.");
       errEl.classList.remove("hidden");
       return;
     }
@@ -2298,6 +2511,7 @@ function abonarDeuda(id, montoActual) {
     ref.once("value").then(function(snap) {
       if (!snap.exists()) { cerrar(); return; }
       var d     = snap.val();
+      if (window.VVCore) VVCore.audit("deuda.abonar", id + " · " + fmtFull(abono));
       var pagos = Array.isArray(d.pagos) ? d.pagos.slice() : [];
       pagos.push({ monto: abono, fecha: today(), timestamp: Date.now() });
 
@@ -2326,8 +2540,13 @@ function abonarDeuda(id, montoActual) {
 function eliminarDeuda(id) {
   pedirClaveAdmin().then(function(ok) {
     if (!ok) { alert("Clave incorrecta."); return; }
-    if (!confirm("¿Eliminar esta deuda?")) return;
-    firebase.database().ref("deudas/" + id).remove();
+    return UI.confirm("¿Eliminar esta deuda?", { danger: true }).then(function(conf) {
+      if (!conf) return;
+      return firebase.database().ref("deudas/" + id).remove().then(function() {
+        if (window.VVCore) VVCore.audit("deuda.eliminar", id);
+        UI.toast("Deuda eliminada.", "warn");
+      });
+    });
   });
 }
 
@@ -2336,11 +2555,13 @@ function renderDeudas() {
   var lista = document.getElementById("deuda-lista");
   if (!strip || !lista) return;
 
+  var sueldosGlobal = resumenSueldos(allEmpleados);
+
   var pagoCat = document.getElementById("deuda-pago-categoria");
   var pagoDeuda = document.getElementById("deuda-pago-id");
   if (pagoCat && pagoDeuda) {
     var selectedId = pagoDeuda.value;
-    var elegibles = allDeudas.filter(function(d) { return d.categoria === pagoCat.value && (d.montoActual || 0) > 0; });
+    var elegibles = allDeudas.filter(function(d) { return d.categoria === pagoCat.value && d.categoria !== "sueldos" && (d.montoActual || 0) > 0; });
     pagoDeuda.innerHTML = '<option value="">Seleccioná una deuda</option>' + elegibles.map(function(d) {
       return '<option value="' + d._id + '">' + esc(d.descripcion || CATS_DEUDA[d.categoria]) + ' · ' + fmtFull(d.montoActual) + '</option>';
     }).join("");
@@ -2363,6 +2584,7 @@ function renderDeudas() {
     var key = porCat[d.categoria] !== undefined ? d.categoria : "proveedores";
     porCat[key] += d.montoActual || 0;
   });
+  porCat.sueldos = sueldosGlobal.pendiente;
   var totalDeuda = Object.keys(porCat).reduce(function(a, k) { return a + porCat[k]; }, 0);
   if (window.Chart) {
     if (charts.deudas) charts.deudas.destroy();
@@ -2381,7 +2603,8 @@ function renderDeudas() {
 
   lista.innerHTML = "";
   Object.keys(CATS_DEUDA).forEach(function(cat) {
-    var deudas_cat = deudaFiltrada
+    var esSueldos = cat === "sueldos";
+    var deudas_cat = esSueldos ? [] : deudaFiltrada
       .filter(function(d) { return d.categoria === cat; })
       .sort(function(a, b) { return b.timestamp - a.timestamp; });
     var totalCat = porCat[cat] || 0;
@@ -2390,6 +2613,24 @@ function renderDeudas() {
     card.className = "deuda-cat-card " + (totalCat > 0 ? "deuda-cat-activa" : "deuda-cat-vacia");
 
     var itemsHtml = "";
+    if (esSueldos) {
+      var pctSueldos = sueldosGlobal.total > 0 ? Math.round(sueldosGlobal.pagado / sueldosGlobal.total * 100) : 0;
+      itemsHtml =
+        '<div class="deuda-item">' +
+          '<div class="deuda-item-top">' +
+            '<div class="deuda-item-left">' +
+              '<div class="deuda-desc">Sueldos pendientes · ciclo ' + sueldosGlobal.ciclo + '</div>' +
+              '<div class="deuda-fecha">Total automático de la pestaña Sueldos</div>' +
+            '</div>' +
+            '<div class="deuda-item-right">' +
+              '<div class="deuda-monto-orig">Base: ' + fmtFull(sueldosGlobal.total) + '</div>' +
+              '<div class="deuda-monto-actual">' + fmtFull(sueldosGlobal.pendiente) + '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="deuda-bar-bg"><div class="deuda-bar-fill" style="width:' + pctSueldos + '%;background:var(--green)"></div></div>' +
+          '<div class="deuda-bar-label">' + pctSueldos + '% abonado · total global, sin discriminar empleados ni sucursales</div>' +
+        '</div>';
+    }
     deudas_cat.forEach(function(d) {
       // CORRECCIÓN: multiplicar por 100, no por 10
       var pct      = d.montoOriginal > 0 ? Math.round((1 - d.montoActual / d.montoOriginal) * 100) : 0;
@@ -2505,16 +2746,29 @@ function cicloActual() {
   return d.getDate() < 23 ? sumarMes(mesActual(), -1) : mesActual();
 }
 
+function resumenSueldos(empleados) {
+  var ciclo = cicloActual();
+  var total = 0;
+  var pagado = 0;
+  (empleados || allEmpleados).forEach(function(emp) {
+    var base = Number(emp.sueldoBase) || 0;
+    total += base;
+    if (emp.pagadoCiclo === ciclo) pagado += base;
+  });
+  return { ciclo: ciclo, total: total, pagado: pagado, pendiente: Math.max(total - pagado, 0) };
+}
+
 function renderSueldos() {
-  var cicloActualId = cicloActual();
   var sucursalFiltro = document.getElementById("sueldos-sucursal-filtro").value;
   var busqueda = document.getElementById("sueldos-buscar").value.trim().toLowerCase();
   var scopeEmpleados = allEmpleados.filter(function(emp) { return !sucursalFiltro || emp.sucursal === sucursalFiltro; });
   var empleadosVisibles = scopeEmpleados.filter(function(emp) {
     return !busqueda || [emp.nombre, emp.id, emp.dni, emp.puesto].some(function(value) { return String(value || "").toLowerCase().includes(busqueda); });
   });
-  var total = scopeEmpleados.reduce(function(a, e) { return a + (Number(e.sueldoBase) || 0); }, 0);
-  var pagado = scopeEmpleados.reduce(function(a, e) { return a + (e.pagadoCiclo === cicloActualId ? Number(e.sueldoBase) || 0 : 0); }, 0);
+  var resumen = resumenSueldos(scopeEmpleados);
+  var cicloActualId = resumen.ciclo;
+  var total = resumen.total;
+  var pagado = resumen.pagado;
   var baseEl = document.getElementById("sueldos-base-val");
   var paidEl = document.getElementById("sueldos-pagado-val");
   var pendingEl = document.getElementById("sueldos-total-val");
@@ -2623,12 +2877,13 @@ function guardarEmpleado() {
   var dni    = document.getElementById("emp-dni").value.trim();
   var suc    = document.getElementById("emp-sucursal").value;
   var puesto = document.getElementById("emp-puesto").value.trim();
-  var sueldo = parseFloat(document.getElementById("emp-sueldo").value) || 0;
+  var sueldoParsed = window.VVCore ? VVCore.parseAmount(document.getElementById("emp-sueldo").value) : { ok: true, value: parseFloat(document.getElementById("emp-sueldo").value) || 0, error: "" };
+  var sueldo = sueldoParsed.value;
 
   if (!nombre) { alert("Ingresá el nombre."); return; }
   if (!suc)    { alert("Seleccioná una sucursal."); return; }
   if (!puesto) { alert("Ingresá el puesto."); return; }
-  if (!sueldo) { alert("Ingresá el sueldo base."); return; }
+  if (!sueldoParsed.ok || !sueldo) { alert(sueldoParsed.error || "Ingresá el sueldo base."); return; }
 
   var btn = document.getElementById("btn-guardar-empleado");
   btn.disabled    = true;
@@ -2646,6 +2901,8 @@ function guardarEmpleado() {
       puesto: puesto, sueldoBase: sueldo, timestamp: Date.now()
     })
     .then(function() {
+      if (window.VVCore) VVCore.audit("empleado.crear", nombre + " · " + suc);
+      UI.toast("Empleado agregado.", "ok");
       document.getElementById("emp-id").value      = "";
       document.getElementById("emp-nombre").value  = "";
       document.getElementById("emp-dni").value     = "";
@@ -2724,8 +2981,13 @@ function editarEmpleado(id) {
 function eliminarEmpleado(id) {
   pedirClaveAdmin().then(function(ok) {
     if (!ok) { alert("Clave incorrecta."); return; }
-    if (!confirm("¿Eliminar este empleado?")) return;
-    firebase.database().ref("empleados/" + id).remove();
+    return UI.confirm("¿Eliminar este empleado?", { danger: true }).then(function(conf) {
+      if (!conf) return;
+      return firebase.database().ref("empleados/" + id).remove().then(function() {
+        if (window.VVCore) VVCore.audit("empleado.eliminar", id);
+        UI.toast("Empleado eliminado.", "warn");
+      });
+    });
   });
 }
 
@@ -2825,6 +3087,7 @@ function initFirebase() {
       });
       if (sectionActual === "objetivos") renderObjetivos();
       if (sectionActual === "sueldos") renderSueldos();
+      if (sectionActual === "deudas") renderDeudas();
     });
   }
   firebase.database().ref("registros").on("value", function(snap) {
@@ -2841,6 +3104,7 @@ function initFirebase() {
         });
       });
     }
+    clearAggCache();
     renderHome();
     // Recalcular efectivo acumulado con los registros actualizados
     renderCierreStrip(cierresSnapCache);
@@ -2848,6 +3112,7 @@ function initFirebase() {
     if (sectionActual === "egresos")   renderEgresos(periodEgresos);
     if (sectionActual === "merma")     renderMerma();
     if (sectionActual === "historial") renderHistorial(periodHist);
+    if (sectionActual === "semanal")   renderSemanal();
   });
 
   // Listener de cierres — pasa el snapshot completo para calcular efectivo acumulado
@@ -3179,8 +3444,11 @@ function renderProveedores() {
   lista.querySelectorAll(".prov-btn-del").forEach(function(btn) {
     btn.addEventListener("click", function() {
       var p = allProveedores.find(function(x) { return x._id === btn.getAttribute("data-id"); });
-      if (!p || !confirm('¿Eliminar "' + p.nombre + '"? Sus variantes quedarán sin clasificar.')) return;
-      firebase.database().ref("config/proveedores/" + p._id).remove();
+      if (!p) return;
+      UI.confirm('¿Eliminar "' + p.nombre + '"? Sus variantes quedarán sin clasificar.', { danger: true }).then(function(ok) {
+        if (!ok) return;
+        firebase.database().ref("config/proveedores/" + p._id).remove();
+      });
     });
   });
   lista.querySelectorAll(".prov-var-del").forEach(function(btn) {
@@ -3190,9 +3458,12 @@ function renderProveedores() {
       var pid  = chip.getAttribute("data-pid");
       var v    = decodeURIComponent(chip.getAttribute("data-v"));
       var p    = allProveedores.find(function(x) { return x._id === pid; });
-      if (!p || !confirm('¿Quitar "' + v + '" de las variantes de "' + p.nombre + '"?')) return;
-      var nuevas = (p.variantes || []).filter(function(x) { return x !== v; });
-      firebase.database().ref("config/proveedores/" + pid + "/variantes").set(nuevas);
+      if (!p) return;
+      UI.confirm('¿Quitar "' + v + '" de las variantes de "' + p.nombre + '"?', { danger: true }).then(function(ok) {
+        if (!ok) return;
+        var nuevas = (p.variantes || []).filter(function(x) { return x !== v; });
+        firebase.database().ref("config/proveedores/" + pid + "/variantes").set(nuevas);
+      });
     });
   });
 }

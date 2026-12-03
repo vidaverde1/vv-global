@@ -1,5 +1,5 @@
 // Service Worker — VV Global PWA
-const CACHE_NAME = "vv-global-v33";
+const CACHE_NAME = "vv-global-v39";
 const BASE = (self.location.pathname.replace(/\/js\/sw\.js$/, "") || "/").replace(/\/$/, "") || "/";
 const APP_BASE = BASE === "/" ? "" : BASE;
 
@@ -14,6 +14,9 @@ self.addEventListener("install", function(event) {
         APP_BASE + "/manifest-dashboard.json",
         APP_BASE + "/styles/sucursal.css",
         APP_BASE + "/styles/dashboard.css",
+        APP_BASE + "/styles/ui.css",
+        APP_BASE + "/js/core.js",
+        APP_BASE + "/js/ui.js",
         APP_BASE + "/js/fecha-input.js",
         APP_BASE + "/js/sucursal.js",
         APP_BASE + "/js/dashboard.js",
@@ -35,6 +38,10 @@ self.addEventListener("activate", function(event) {
     })
   );
   self.clients.claim();
+});
+
+self.addEventListener("message", function(event) {
+  if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
 });
 
 self.addEventListener("fetch", function(event) {
@@ -64,7 +71,9 @@ self.addEventListener("fetch", function(event) {
         return response;
       })
       .catch(function() {
-        return caches.match(event.request);
+        return caches.match(event.request).then(function(hit) {
+          return hit || caches.match(event.request, { ignoreSearch: true });
+        });
       })
   );
 });

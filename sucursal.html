@@ -5,7 +5,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Vida Verde - Sucursal</title>
-  <link rel="stylesheet" href="styles/sucursal.css?v=20261107-2">
+  <link rel="stylesheet" href="styles/ui.css?v=20261207-1">
+  <link rel="stylesheet" href="styles/sucursal.css?v=20261207-1">
   <link rel="manifest" href="manifest-sucursal.json">
   <meta name="theme-color" content="#ffffff">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -68,6 +69,37 @@
 
     <div class="carga-inner">
       <div id="firebase-error">⚠️ No se pudo conectar con Firebase. Revisá la conexión a internet.</div>
+
+      <!-- ESTADÍSTICAS DE VENTAS -->
+      <div class="insights-card" id="suc-insights-card">
+        <div class="insights-head">
+          <div>
+            <div class="insights-kicker">Rendimiento de tu sucursal</div>
+            <div class="insights-title">Así vienen tus ventas</div>
+            <div class="insights-sub" id="insights-sub">Comparado con tu propio historial, no con otras sucursales.</div>
+          </div>
+          <div class="insights-range" id="insights-range" role="group" aria-label="Período de análisis">
+            <button type="button" data-days="7">7 días</button>
+            <button type="button" data-days="15">15 días</button>
+            <button type="button" data-days="30" class="active">30 días</button>
+          </div>
+        </div>
+        <div class="insights-main">
+          <div class="insights-side">
+            <div class="insights-msg" id="insights-msg">Cargando tus números...</div>
+            <div class="insights-goal">
+              <div class="goal-head"><span>Meta sugerida de hoy</span><span id="goal-pct">0%</span></div>
+              <div class="goal-bar"><div class="goal-fill" id="goal-fill"></div></div>
+              <div class="goal-foot" id="goal-foot">Calculando meta...</div>
+            </div>
+          </div>
+          <div class="insights-chart">
+            <canvas id="chart-ventas-suc"></canvas>
+          </div>
+        </div>
+        <div class="insights-kpis" id="insights-kpis"></div>
+        <div class="insights-medios" id="insights-medios"></div>
+      </div>
 
       <!-- SALDO DE EFECTIVO -->
       <div class="saldo-banner saldo-ok" id="saldo-efectivo">
@@ -254,22 +286,6 @@
             </div>
           </div>
 
-          <!-- VENTAS DE LA SUCURSAL -->
-          <div class="ventas-chart-card" id="ventas-chart-card">
-            <div class="ventas-chart-header">
-              <span class="ventas-chart-titulo">📈 Ventas de la sucursal</span>
-              <div class="ventas-chart-range" id="ventas-chart-range">
-                <button type="button" class="active" data-days="7">7 días</button>
-                <button type="button" data-days="15">15 días</button>
-                <button type="button" data-days="30">30 días</button>
-              </div>
-            </div>
-            <div class="ventas-chart-canvas-wrap">
-              <canvas id="chart-ventas-suc"></canvas>
-            </div>
-            <div class="ventas-chart-total" id="ventas-chart-total">—</div>
-          </div>
-
         </div><!-- /form-col -->
 
         <!-- COLUMNA DERECHA: resumen -->
@@ -322,12 +338,12 @@
   </div>
 
   <div class="toast" id="toast"></div>
-  <script src="js/fecha-input.js?v=20261107-2"></script>
-  <script src="js/sucursal.js?v=20261107-2"></script>
+  <script src="js/core.js?v=20261207-1"></script>
+  <script src="js/ui.js?v=20261202-1"></script>
+  <script src="js/fecha-input.js?v=20261202-1"></script>
+  <script src="js/sucursal.js?v=20261207-1"></script>
   <script>
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("./js/sw.js");
-    }
+    UI.registerSW("./js/sw.js");
   </script>
 </body>
 

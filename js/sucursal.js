@@ -11,6 +11,11 @@ var RUBROS_VENTAS = [
   { id: "linkpago",      label: "Link de Pago" }
 ];
 
+var MEDIOS_COLORS_SUC = {
+  efectivo: "#00C853", debito: "#3B82F6", credito: "#8B5CF6", prepaga: "#F59E0B",
+  mercadopago: "#06B6D4", transferencia: "#14B8A6", linkpago: "#EC4899"
+};
+
 var CATS_EG = {
   proveedores: "Proveedores",
   servicios:   "Servicios",
@@ -80,7 +85,8 @@ var movimientosTemp   = [];
 var mermaTemp         = [];
 var tipoMovActual     = "egreso";
 var diasHistorialVista = 7;
-var diasGraficoVista   = 7;
+var diasGraficoVista   = 30;
+var diasInsightsVista  = 30;
 var chartVentasSuc     = null;
 var dbRef             = null;
 var saldoRef          = null;
@@ -281,8 +287,12 @@ function limpiarTodo() {
 }
 
 function cambiarSucursal() {
-  if (!confirm("¿Seguro que querés cambiar la sucursal?\nEsto borrará la configuración guardada.")) return;
+  UI.confirm("¿Seguro que querés cambiar la sucursal?\nEsto borrará la configuración guardada.", { danger: true }).then(function(ok) {
+    if (ok) cambiarSucursalConfirmado();
+  });
+}
 
+function cambiarSucursalConfirmado() {
   if (dbRef)         { dbRef.off();         dbRef         = null; }
   if (saldoRef)      { saldoRef.off();      saldoRef      = null; }
   if (cierreRef)     { cierreRef.off();     cierreRef     = null; }
@@ -298,6 +308,7 @@ function cambiarSucursal() {
   saldoSistema    = 0;
   lastSnapTotal   = null;
   if (chartVentasSuc) { chartVentasSuc.destroy(); chartVentasSuc = null; }
+  renderInsightsSucursal(null);
 
   document.getElementById("pantalla-carga").classList.add("hidden");
   document.getElementById("pantalla-seleccion").classList.remove("hidden");
@@ -341,11 +352,16 @@ function buildVentasForm() {
 
 function guardarVentas() {
   var ventas = {};
+  var errorMonto = "";
   RUBROS_VENTAS.forEach(function(r) {
-    var v = parseFloat(document.getElementById("v-" + r.id).value) || 0;
-    if (v > 0) ventas[r.id] = v;
+    var raw = document.getElementById("v-" + r.id).value;
+    var parsed = window.VVCore ? VVCore.parseAmount(raw) : { ok: true, value: parseFloat(raw) || 0, error: "" };
+    if (!parsed.ok) { errorMonto = parsed.error; return; }
+    if (parsed.value > 0) ventas[r.id] = parsed.value;
   });
-  var total = Object.values(ventas).reduce(function(a, b) { return a + b; }, 0);
+  if (errorMonto) { showToast(errorMonto, "error"); return; }
+  var total = window.VVCore ? VVCore.roundMoney(Object.values(ventas).reduce(function(a, b) { return a + b; }, 0))
+                            : Object.values(ventas).reduce(function(a, b) { return a + b; }, 0);
   if (!total) { showToast("Ingresá al menos un monto de venta.", "error"); return; }
 
   setBtn("btn-guardar-ventas", true, "Guardando...");
@@ -361,6 +377,7 @@ function guardarVentas() {
       nota:        document.getElementById("nota-ventas").value.trim()
     })
     .then(function() {
+      if (window.VVCore) VVCore.audit("ventas.crear", sucursalActual + " · " + fmt(total));
       showToast("¡Ventas guardadas!", "ok");
       RUBROS_VENTAS.forEach(function(r) { document.getElementById("v-" + r.id).value = ""; });
       document.getElementById("nota-ventas").value = "";
@@ -407,9 +424,10 @@ function initMovimientos() {
 }
 
 function addMovimiento() {
-  var monto   = parseFloat(document.getElementById("mov-monto").value) || 0;
+  var parsedMonto = window.VVCore ? VVCore.parseAmount(document.getElementById("mov-monto").value) : { ok: true, value: parseFloat(document.getElementById("mov-monto").value) || 0, error: "" };
+  var monto   = parsedMonto.value;
   var detalle = document.getElementById("mov-detalle").value.trim();
-  if (!monto || monto <= 0) { showToast("Ingresá un monto mayor a cero.", "error"); return; }
+  if (!parsedMonto.ok || !monto || monto <= 0) { showToast(parsedMonto.error || "Ingresá un monto mayor a cero.", "error"); return; }
 
   if (tipoMovActual === "egreso") {
     var cat = document.getElementById("eg-categoria").value;
@@ -524,6 +542,7 @@ function guardarMovimientos() {
 
   Promise.all(promesas)
     .then(function() {
+      if (window.VVCore) VVCore.audit("movimientos.crear", sucursalActual + " · " + fmt(totalEgresos + totalIngInter));
       showToast("¡Movimientos guardados!", "ok");
       movimientosTemp = [];
       renderMovLista();
@@ -549,16 +568,19 @@ function initMerma() {
 
 function addMerma() {
   var producto = document.getElementById("merma-producto").value.trim();
-  var cantidad = parseFloat(document.getElementById("merma-cantidad").value) || 0;
-  var precio   = parseFloat(document.getElementById("merma-precio").value)   || 0;
+  var parsedCant = window.VVCore ? VVCore.parseAmount(document.getElementById("merma-cantidad").value) : { ok: true, value: parseFloat(document.getElementById("merma-cantidad").value) || 0, error: "" };
+  var parsedPrecio = window.VVCore ? VVCore.parseAmount(document.getElementById("merma-precio").value) : { ok: true, value: parseFloat(document.getElementById("merma-precio").value) || 0, error: "" };
+  var cantidad = parsedCant.value;
+  var precio   = parsedPrecio.value;
   var motivo   = document.getElementById("merma-motivo").value;
   var detalle  = document.getElementById("merma-detalle").value.trim();
 
   if (!producto)                  { showToast("Ingresá el nombre del producto.", "error"); return; }
-  if (!cantidad || cantidad <= 0) { showToast("Ingresá una cantidad válida.", "error");    return; }
-  if (!precio   || precio   <= 0) { showToast("Ingresá el precio unitario.", "error");     return; }
+  if (!parsedCant.ok || !cantidad || cantidad <= 0) { showToast(parsedCant.error || "Ingresá una cantidad válida.", "error"); return; }
+  if (!parsedPrecio.ok || !precio || precio <= 0) { showToast(parsedPrecio.error || "Ingresá el precio unitario.", "error"); return; }
 
-  mermaTemp.push({ producto: producto, cantidad: cantidad, precio: precio, total: cantidad * precio, motivo: motivo, detalle: detalle });
+  var totalMermaItem = window.VVCore ? VVCore.roundMoney(cantidad * precio) : cantidad * precio;
+  mermaTemp.push({ producto: producto, cantidad: cantidad, precio: precio, total: totalMermaItem, motivo: motivo, detalle: detalle });
 
   document.getElementById("merma-producto").value = "";
   document.getElementById("merma-cantidad").value = "";
@@ -615,6 +637,7 @@ function guardarMerma() {
       totalMerma: totalMerma
     })
     .then(function() {
+      if (window.VVCore) VVCore.audit("merma.crear", sucursalActual + " · " + fmt(totalMerma));
       showToast("¡Merma registrada!", "warn");
       mermaTemp = [];
       renderMermaLista();
@@ -639,14 +662,17 @@ function guardarCierre() {
   var contadoEl = document.getElementById("cierre-contado");
   if (!contadoEl.value) { showToast("Ingresá el monto contado.", "error"); return; }
 
-  var contado    = parseFloat(contadoEl.value);
-  var diferencia = contado - saldoSistema;
+  var parsedContado = window.VVCore ? VVCore.parseAmount(contadoEl.value) : { ok: true, value: parseFloat(contadoEl.value) || 0, error: "" };
+  if (!parsedContado.ok) { showToast(parsedContado.error || "Monto inválido.", "error"); return; }
+  var contado    = parsedContado.value;
+  var diferencia = window.VVCore ? VVCore.roundMoney(contado - saldoSistema) : (contado - saldoSistema);
   var nota       = document.getElementById("cierre-nota").value.trim();
 
   setBtn("btn-guardar-cierre", true, "Guardando...");
-  firebase.database()
-    .ref("cierres/" + fechaOperativa() + "/" + sucursalActual)
-    .set({
+  var cierrePath = "cierres/" + fechaOperativa() + "/" + sucursalActual;
+  firebase.database().ref(cierrePath).transaction(function(actual) {
+    if (actual) return; // ya existe: abortar
+    return {
       sucursal:     sucursalActual,
       fecha:        fechaOperativa(),
       timestamp:    Date.now(),
@@ -654,8 +680,11 @@ function guardarCierre() {
       saldoSistema: saldoSistema,
       diferencia:   diferencia,
       nota:         nota
-    })
-    .then(function() {
+    };
+  })
+    .then(function(result) {
+      if (!result || !result.committed) { showToast("Ya hay un cierre registrado para hoy.", "error"); return; }
+      if (window.VVCore) VVCore.audit("cierre.crear", sucursalActual + " · " + fmt(contado));
       showToast("¡Cierre guardado!", "ok");
       contadoEl.value = "";
       document.getElementById("cierre-nota").value = "";
@@ -752,8 +781,8 @@ function totalVentasDiaSucursal(snapTotal, fecha) {
   if (!sucSnap.exists()) return total;
   sucSnap.forEach(function(regSnap) {
     var r = regSnap.val();
-    if (r.tipo === "ventas") total += r.totalVentas || 0;
-    if (!r.tipo)             total += r.totalIngresos || 0;
+    if (r.tipo === "ventas") total += Number(r.totalVentas) || 0;
+    if (!r.tipo)             total += Number(r.totalIngresos) || 0;
   });
   return total;
 }
@@ -766,9 +795,6 @@ function renderGraficoSucursal(snapTotal) {
   var data   = dias.map(function(f) { return totalVentasDiaSucursal(snapTotal, f); });
   var total  = data.reduce(function(a, b) { return a + b; }, 0);
   var mobile = window.innerWidth < 768;
-
-  var totalEl = document.getElementById("ventas-chart-total");
-  if (totalEl) totalEl.innerHTML = "Total período: <strong>" + fmt(total) + "</strong>";
 
   if (chartVentasSuc) { chartVentasSuc.destroy(); chartVentasSuc = null; }
 
@@ -826,6 +852,152 @@ function renderGraficoSucursal(snapTotal) {
       }
     }
   });
+}
+
+// ===================== ESTADÍSTICAS DE VENTAS =====================
+function sumarDiasSuc(fecha, delta) {
+  if (window.VVCore) return VVCore.addDays(fecha, delta);
+  var d = new Date(fecha + "T12:00:00");
+  d.setDate(d.getDate() + delta);
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+
+function fechaCortaSuc(f) {
+  return f ? f.slice(8, 10) + "/" + f.slice(5, 7) : "—";
+}
+
+function mapaVentasSucursal(snap, hoy, dias) {
+  var mapa = {};
+  for (var i = 0; i < dias; i++) {
+    var f = sumarDiasSuc(hoy, -i);
+    mapa[f] = totalVentasDiaSucursal(snap, f);
+  }
+  return mapa;
+}
+
+function mediosVentasSucursal(snap, fechas) {
+  var totales = {};
+  RUBROS_VENTAS.forEach(function(r) { totales[r.id] = 0; });
+  fechas.forEach(function(f) {
+    var sucSnap = snap.child(f).child(sucursalActual);
+    if (!sucSnap.exists()) return;
+    sucSnap.forEach(function(regSnap) {
+      var r = regSnap.val();
+      var fuente = r.tipo === "ventas" ? r.ventas : (!r.tipo ? r.ingresos : null);
+      if (!fuente) return;
+      RUBROS_VENTAS.forEach(function(rub) { totales[rub.id] += Number(fuente[rub.id]) || 0; });
+    });
+  });
+  return RUBROS_VENTAS.map(function(r) { return { id: r.id, label: r.label, total: totales[r.id] || 0 }; });
+}
+
+function renderInsightsSucursal(snapTotal) {
+  var msgEl    = document.getElementById("insights-msg");
+  var subEl    = document.getElementById("insights-sub");
+  var kpisEl   = document.getElementById("insights-kpis");
+  var mediosEl = document.getElementById("insights-medios");
+  var goalPct  = document.getElementById("goal-pct");
+  var goalFill = document.getElementById("goal-fill");
+  var goalFoot = document.getElementById("goal-foot");
+  if (!msgEl || !kpisEl) return;
+
+  if (!sucursalActual || !snapTotal) {
+    msgEl.textContent = "Esperando los datos de tu sucursal...";
+    subEl.textContent = "Comparado con tu propio historial, no con otras sucursales.";
+    kpisEl.innerHTML = "";
+    if (mediosEl) mediosEl.innerHTML = "";
+    if (goalPct) goalPct.textContent = "—";
+    if (goalFill) { goalFill.style.width = "0%"; goalFill.classList.remove("done"); }
+    if (goalFoot) goalFoot.textContent = "Calculando meta...";
+    return;
+  }
+
+  var hoy = fechaOperativa();
+  var n = diasInsightsVista;
+  var mapa = mapaVentasSucursal(snapTotal, hoy, Math.max(n * 2, 120));
+  var ins = window.VVCore && VVCore.salesInsights
+    ? VVCore.salesInsights(mapa, { days: n, hoy: hoy })
+    : null;
+  if (!ins) {
+    msgEl.textContent = "No se pudieron calcular las estadísticas.";
+    kpisEl.innerHTML = "";
+    if (mediosEl) mediosEl.innerHTML = "";
+    return;
+  }
+
+  var total      = ins.total;
+  var prom       = ins.average;
+  var activos    = ins.activeDays;
+  var mejor      = ins.best;
+  var ventasHoy  = ins.todayTotal;
+  var prevTotal  = ins.previousTotal;
+  var delta      = ins.delta;
+  var meta       = ins.meta;
+  var mejorHoy   = mejor.total > 0 && mejor.fecha === hoy;
+
+  subEl.textContent = "Últimos " + n + " días · Total " + fmtObj(total) + (delta === null ? "" : " · " + (delta >= 0 ? "+" : "") + delta.toFixed(1).replace(".", ",") + "% vs. anterior");
+
+  var mensaje;
+  if (ventasHoy <= 0) {
+    mensaje = meta
+      ? "Hoy arranca de cero: la meta sugerida es " + fmtObj(meta) + ". Cada venta suma."
+      : "Registrá tus ventas para empezar a construir tu historial.";
+  } else if (mejorHoy && activos > 1) {
+    mensaje = "Hoy es tu mejor día del período. ¡Excelente trabajo!";
+  } else if (meta && ventasHoy >= meta) {
+    mensaje = "Meta sugerida cumplida. Vas " + fmtObj(ventasHoy - meta) + " por encima.";
+  } else if (meta) {
+    var falta = meta - ventasHoy;
+    if (ventasHoy >= meta * 0.8) mensaje = "Estás muy cerca: faltan " + fmtObj(falta) + " para la meta sugerida.";
+    else if (prom > 0 && ventasHoy >= prom) mensaje = "Vas por encima de tu promedio diario. ¡Sostenelo!";
+    else mensaje = "Faltan " + fmtObj(falta) + " para la meta sugerida. Una venta más acerca al objetivo.";
+  } else {
+    mensaje = "Buen ritmo: ya superaste tu promedio diario.";
+  }
+  msgEl.textContent = mensaje;
+
+  if (meta > 0) {
+    var pct = Math.min(100, Math.round((ventasHoy / meta) * 100));
+    goalPct.textContent = pct + "%";
+    goalFill.style.width = pct + "%";
+    goalFill.classList.toggle("done", ventasHoy >= meta);
+    goalFoot.textContent = ventasHoy >= meta
+      ? "Meta sugerida superada por " + fmtObj(ventasHoy - meta)
+      : "Faltan " + fmtObj(meta - ventasHoy) + " · base: promedio de 30 días";
+  } else {
+    goalPct.textContent = "—";
+    goalFill.style.width = "0%";
+    goalFill.classList.remove("done");
+    goalFoot.textContent = "Se activa cuando haya ventas en los últimos 30 días.";
+  }
+
+  kpisEl.innerHTML =
+    '<div class="insight-kpi"><div class="ik-label">Ventas de hoy</div><div class="ik-value green">' + fmtObj(ventasHoy) + '</div><div class="ik-sub">' + (meta ? "Meta " + fmtObj(meta) : "Sin meta aún") + '</div></div>' +
+    '<div class="insight-kpi"><div class="ik-label">Total del período</div><div class="ik-value">' + fmtObj(total) + '</div><div class="ik-sub">' + n + ' días</div></div>' +
+    '<div class="insight-kpi"><div class="ik-label">Promedio diario</div><div class="ik-value">' + fmtObj(prom) + '</div><div class="ik-sub">' + activos + ' días con ventas</div></div>' +
+    '<div class="insight-kpi"><div class="ik-label">Mejor día</div><div class="ik-value">' + (mejor.total > 0 ? fmtObj(mejor.total) : "—") + '</div><div class="ik-sub">' + (mejor.total > 0 ? fechaCortaSuc(mejor.fecha) : "Sin ventas aún") + '</div></div>';
+
+  if (mediosEl) {
+    var fechasMedios = ins.series.map(function(d) { return d.fecha; });
+    var medios = mediosVentasSucursal(snapTotal, fechasMedios).filter(function(m) { return m.total > 0; });
+    medios.sort(function(a, b) { return b.total - a.total; });
+    var totalMedios = medios.reduce(function(a, m) { return a + m.total; }, 0);
+    if (!medios.length) {
+      mediosEl.innerHTML = '<div class="medios-head"><span>Ventas por medio de pago</span></div><div class="medios-empty">Sin ventas registradas en el período.</div>';
+    } else {
+      mediosEl.innerHTML =
+        '<div class="medios-head"><span>Ventas por medio de pago</span><span>' + fmtObj(totalMedios) + '</span></div>' +
+        medios.map(function(m) {
+          var pct = totalMedios > 0 ? (m.total / totalMedios) * 100 : 0;
+          var color = MEDIOS_COLORS_SUC[m.id] || "#9CA3AF";
+          return '<div class="medio-row">' +
+            '<span class="medio-name">' + esc(m.label) + '</span>' +
+            '<div class="medio-track"><div class="medio-fill" style="width:' + Math.round(pct) + '%;background:' + color + '"></div></div>' +
+            '<span class="medio-data">' + fmtObj(m.total) + ' · ' + pct.toFixed(0) + '%</span>' +
+          '</div>';
+        }).join("");
+    }
+  }
 }
 
 // ===================== RESUMEN DEL DÍA =====================
@@ -942,12 +1114,17 @@ function renderResumen() {
 
 // ===================== ELIMINAR / EDITAR REGISTRO =====================
 function eliminarRegistro(id) {
-  if (!confirm("¿Eliminar este registro? Esta acción no se puede deshacer.")) return;
-  firebase.database()
-    .ref("registros/" + fechaOperativa() + "/" + sucursalActual + "/" + id)
-    .remove()
-    .then(function() { showToast("Registro eliminado.", "warn"); })
-    .catch(function(e) { showToast("Error al eliminar.", "error"); console.error(e); });
+  UI.confirm("¿Eliminar este registro? Esta acción no se puede deshacer.", { danger: true }).then(function(ok) {
+    if (!ok) return;
+    firebase.database()
+      .ref("registros/" + fechaOperativa() + "/" + sucursalActual + "/" + id)
+      .remove()
+      .then(function() {
+        if (window.VVCore) VVCore.audit("registro.eliminar", sucursalActual + " · " + id);
+        showToast("Registro eliminado.", "warn");
+      })
+      .catch(function(e) { showToast("Error al eliminar.", "error"); console.error(e); });
+  });
 }
 
 function abrirModalEditar(reg) {
@@ -1014,11 +1191,16 @@ function abrirModalEditar(reg) {
 
     btnOk.onclick = function() {
       var ventas = {};
+      var errorEdit = "";
       RUBROS_VENTAS.forEach(function(r) {
-        var v = parseFloat(document.getElementById("edit-v-" + r.id).value) || 0;
-        if (v > 0) ventas[r.id] = v;
+        var raw = document.getElementById("edit-v-" + r.id).value;
+        var parsed = window.VVCore ? VVCore.parseAmount(raw) : { ok: true, value: parseFloat(raw) || 0, error: "" };
+        if (!parsed.ok) { errorEdit = parsed.error; return; }
+        if (parsed.value > 0) ventas[r.id] = parsed.value;
       });
-      var total = Object.values(ventas).reduce(function(a, b) { return a + b; }, 0);
+      if (errorEdit) { showToast(errorEdit, "error"); return; }
+      var total = window.VVCore ? VVCore.roundMoney(Object.values(ventas).reduce(function(a, b) { return a + b; }, 0))
+                                : Object.values(ventas).reduce(function(a, b) { return a + b; }, 0);
       if (!total) { showToast("Ingresá al menos un monto.", "error"); return; }
 
       // Reconstruir timestamp desde fecha + hora editadas
@@ -1043,7 +1225,11 @@ function abrirModalEditar(reg) {
               .ref("registros/" + fechaOriginal + "/" + sucursalActual + "/" + reg.id)
               .remove();
           })
-          .then(function() { showToast("Registro actualizado.", "ok"); cerrar(); })
+          .then(function() {
+            if (window.VVCore) VVCore.audit("registro.editar", sucursalActual + " · " + reg.id);
+            showToast("Registro actualizado.", "ok");
+            cerrar();
+          })
           .catch(function(e) { showToast("Error al guardar.", "error"); console.error(e); });
       } else {
         firebase.database()
@@ -1051,7 +1237,11 @@ function abrirModalEditar(reg) {
           .update({ ventas: ventas, totalVentas: total,
                     nota: document.getElementById("edit-nota").value.trim(),
                     timestamp: nuevoTs })
-          .then(function() { showToast("Registro actualizado.", "ok"); cerrar(); })
+          .then(function() {
+            if (window.VVCore) VVCore.audit("registro.editar", sucursalActual + " · " + reg.id);
+            showToast("Registro actualizado.", "ok");
+            cerrar();
+          })
           .catch(function(e) { showToast("Error al guardar.", "error"); console.error(e); });
       }
     };
@@ -1221,6 +1411,7 @@ function conectarFirebase(sucursal) {
       var sistemaEl = document.getElementById("cierre-saldo-sistema");
       if (sistemaEl) sistemaEl.textContent = fmt(saldoSistema);
       renderGraficoSucursal(snapTotal);
+      renderInsightsSucursal(snapTotal);
     });
 
     // Todos los cierres de esta sucursal — busca el último registrado
@@ -1313,12 +1504,16 @@ document.addEventListener("DOMContentLoaded", function() {
   document.getElementById("btn-guardar-mov").addEventListener("click", guardarMovimientos);
   document.getElementById("btn-guardar-merma").addEventListener("click", guardarMerma);
 
-  document.getElementById("ventas-chart-range").addEventListener("click", function(e) {
+  var insightsRangeEl = document.getElementById("insights-range");
+  if (insightsRangeEl) insightsRangeEl.addEventListener("click", function(e) {
     var button = e.target.closest("button[data-days]");
     if (!button) return;
-    diasGraficoVista = parseInt(button.getAttribute("data-days"), 10);
-    document.querySelectorAll("#ventas-chart-range button").forEach(function(item) { item.classList.toggle("active", item === button); });
+    var dias = parseInt(button.getAttribute("data-days"), 10);
+    diasInsightsVista = dias;
+    diasGraficoVista = dias;
+    document.querySelectorAll("#insights-range button").forEach(function(item) { item.classList.toggle("active", item === button); });
     if (lastSnapTotal) renderGraficoSucursal(lastSnapTotal);
+    renderInsightsSucursal(lastSnapTotal);
   });
 
   document.getElementById("historial-range").addEventListener("click", function(e) {

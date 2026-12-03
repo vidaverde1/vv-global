@@ -5,7 +5,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Verde Tokio — Dashboard</title>
-  <link rel="stylesheet" href="styles/dashboard.css?v=20261107-1">
+  <link rel="stylesheet" href="styles/ui.css?v=20261207-1">
+  <link rel="stylesheet" href="styles/dashboard.css?v=20261202-1">
   <link rel="manifest" href="manifest-dashboard.json">
   <meta name="theme-color" content="#0a0a0a">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -180,18 +181,42 @@
       <div class="cierre-strip" id="cierre-strip-home"></div>
 
       <div class="block-title">📊 Resumen semanal</div>
+      <div class="fact-filtros" id="semanal-filtros">
+        <div class="fact-filtro-wrap">
+          <select id="semanal-filtro-periodo" class="fact-filtro-select" aria-label="Período del resumen semanal">
+            <option value="mes" selected>Mes actual</option>
+            <option value="7">Últimos 7 días</option>
+            <option value="15">Últimos 15 días</option>
+            <option value="30">Últimos 30 días</option>
+            <option value="anterior">Mes anterior</option>
+            <option value="custom">Período</option>
+          </select>
+        </div>
+        <div class="fact-filtro-wrap">
+          <select id="semanal-filtro-sucursal" class="fact-filtro-select" aria-label="Sucursal del resumen semanal">
+            <option value="">Todas las sucursales</option>
+            <option value="NAZCA">NAZCA</option><option value="OLAZABAL">OLAZABAL</option>
+            <option value="CUENCA">CUENCA</option><option value="BEIRO">BEIRO</option><option value="GOYENA">GOYENA</option>
+          </select>
+        </div>
+        <div class="date-range hidden" id="semanal-custom-range">
+          <input type="date" id="semanal-desde" class="fact-filtro-input" lang="es-AR" aria-label="Fecha desde">
+          <input type="date" id="semanal-hasta" class="fact-filtro-input" lang="es-AR" aria-label="Fecha hasta">
+        </div>
+        <button type="button" class="fact-filtro-clear" id="semanal-export-csv" title="Exportar resumen semanal a CSV">⬇ CSV</button>
+      </div>
       <div class="semanal-grid">
 
         <div class="semanal-card">
           <div class="semanal-card-header">
             <div>
               <div class="semanal-card-title">🧾 Compras semanales</div>
-              <div class="semanal-card-sub">Facturas + egresos insumos/proveedores</div>
+              <div class="semanal-card-sub" id="semanal-compras-sub">Facturas + egresos insumos/proveedores</div>
             </div>
             <button class="semanal-ver-mas" data-goto="facturas">Ver más →</button>
           </div>
           <div class="semanal-total-row">
-            <span class="semanal-total-label">Total semana actual</span>
+            <span class="semanal-total-label">Total período</span>
             <span class="semanal-total-val red" id="semanal-compras-total">—</span>
           </div>
           <table class="semanal-tabla">
@@ -206,12 +231,12 @@
           <div class="semanal-card-header">
             <div>
               <div class="semanal-card-title">💰 Ventas semanales</div>
-              <div class="semanal-card-sub">Todos los medios de pago · todas las sucursales</div>
+              <div class="semanal-card-sub" id="semanal-ventas-sub">Todos los medios de pago · todas las sucursales</div>
             </div>
             <button class="semanal-ver-mas" data-goto="historial">Ver más →</button>
           </div>
           <div class="semanal-total-row">
-            <span class="semanal-total-label">Total semana actual</span>
+            <span class="semanal-total-label">Total período</span>
             <span class="semanal-total-val green" id="semanal-ventas-total">—</span>
           </div>
           <table class="semanal-tabla">
@@ -415,7 +440,7 @@
                 <option value="cheques">Cheques</option>
                 <option value="tarjetas">Tarjetas</option>
                 <option value="proveedores">Proveedores</option>
-                <option value="sueldos">Sueldos</option>
+                <option value="sueldos" disabled>Sueldos (automático desde pestaña Sueldos)</option>
                 <option value="cargas_sociales">Cargas Sociales</option>
                 <option value="servicios">Servicios</option>
                 <option value="alquileres">Alquileres</option>
@@ -476,7 +501,7 @@
               <option value="">Seleccioná una categoría</option>
               <option value="banco">Banco</option><option value="cuenta_corriente">Cuenta Corriente</option>
               <option value="cheques">Cheques</option><option value="tarjetas">Tarjetas</option>
-              <option value="proveedores">Proveedores</option><option value="sueldos">Sueldos</option>
+              <option value="proveedores">Proveedores</option><option value="sueldos" disabled>Sueldos (automático desde pestaña Sueldos)</option>
               <option value="cargas_sociales">Cargas Sociales</option><option value="servicios">Servicios</option>
               <option value="alquileres">Alquileres</option><option value="impuestos">Impuestos</option>
             </select>
@@ -573,6 +598,8 @@
           <span id="hist-mes-label" style="font-family:'JetBrains Mono',monospace;font-size:.78rem;color:var(--text);font-weight:600;min-width:100px;text-align:center">—</span>
           <button class="fact-nav-btn" id="hist-mes-next">›</button>
         </div>
+        <button type="button" class="fact-filtro-clear" id="hist-export-csv" title="Exportar historial a CSV">⬇ CSV</button>
+        <button type="button" class="fact-filtro-clear" id="hist-print-pdf" title="Imprimir o guardar como PDF">🖨 PDF</button>
         <select id="hist-sucursal" class="fact-filtro-select" aria-label="Filtrar historial por sucursal">
           <option value="">Todas las sucursales</option>
           <option value="NAZCA">NAZCA</option><option value="OLAZABAL">OLAZABAL</option>
@@ -582,6 +609,10 @@
       <div class="chart-card historial-chart-card">
         <div class="chart-subtitle" id="hist-chart-subtitle">Ingresos diarios por sucursal</div>
         <canvas id="chart-hist"></canvas>
+      </div>
+      <div class="chart-card historial-chart-card">
+        <div class="chart-subtitle" id="hist-medios-subtitle">Ventas por medio de pago</div>
+        <canvas id="chart-hist-medios"></canvas>
       </div>
       <div class="block-title" id="hist-acumulado-title">Acumulado período</div>
       <div class="tabla-wrap" id="hist-totales-mes"></div>
@@ -782,14 +813,12 @@
 
   </main>
 
-  <script src="js/fecha-input.js?v=20261107-2"></script>
-  <script src="js/dashboard.js?v=20261107-1"></script>
+  <script src="js/core.js?v=20261207-1"></script>
+  <script src="js/ui.js?v=20261202-1"></script>
+  <script src="js/fecha-input.js?v=20261202-1"></script>
+  <script src="js/dashboard.js?v=20261207-1"></script>
   <script>
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("./js/sw.js").catch(function(err) {
-        console.warn("Service worker no registrado:", err);
-      });
-    }
+    UI.registerSW("./js/sw.js");
   </script>
 </body>
 

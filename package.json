@@ -2,10 +2,11 @@
   "name": "vv-global",
   "version": "1.0.0",
   "private": true,
-  "description": "VV Global - Sistema de gestión de sucursales (PWA)",
+  "description": "VV Global - Sistema de gesti\u00f3n de sucursales (PWA)",
   "license": "UNLICENSED",
   "scripts": {
-    "lint": "node --check js/sucursal.js && node --check js/dashboard.js && node --check js/sw.js",
-    "test": "npm run lint"
+    "lint": "node --check js/core.js && node --check js/ui.js && node --check js/sucursal.js && node --check js/dashboard.js && node --check js/sw.js",
+    "test:unit": "node --test tests/",
+    "test": "npm run lint && npm run test:unit"
   }
 }

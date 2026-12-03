@@ -1,0 +1,126 @@
+/* VV Global — componentes de interfaz compartidos */
+.vv-toast-stack {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 10000;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(360px, calc(100vw - 32px));
+  pointer-events: none;
+}
+.vv-toast {
+  background: #161d26;
+  color: #f3f6fa;
+  border: 1px solid #2b3745;
+  border-left: 4px solid #9aa7b6;
+  border-radius: 10px;
+  padding: 11px 14px;
+  font-size: .82rem;
+  line-height: 1.35;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .28);
+  opacity: 0;
+  transform: translateY(-6px);
+  transition: opacity .2s ease, transform .2s ease;
+  pointer-events: auto;
+}
+.vv-toast.show { opacity: 1; transform: translateY(0); }
+.vv-toast.ok    { border-left-color: #00e676; }
+.vv-toast.error { border-left-color: #ff6b6b; }
+.vv-toast.warn  { border-left-color: #ffb020; }
+.vv-toast.info  { border-left-color: #4da6ff; }
+
+.vv-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, .62);
+  backdrop-filter: blur(3px);
+}
+.vv-modal-card {
+  width: 100%;
+  max-width: 400px;
+  background: #161d26;
+  color: #f3f6fa;
+  border: 1px solid #2b3745;
+  border-radius: 14px;
+  padding: 22px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, .45);
+  animation: vv-pop .16s ease-out;
+}
+@keyframes vv-pop { from { transform: scale(.97); opacity: .6; } to { transform: scale(1); opacity: 1; } }
+.vv-modal-title {
+  font-size: .72rem;
+  font-weight: 700;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+  color: #a7b4c2;
+  margin-bottom: 12px;
+}
+.vv-modal-msg {
+  font-size: .9rem;
+  line-height: 1.5;
+  margin-bottom: 20px;
+  white-space: pre-line;
+}
+.vv-modal-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.vv-btn {
+  border-radius: 8px;
+  padding: 9px 16px;
+  font-family: inherit;
+  font-size: .8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity .2s, border-color .2s, color .2s;
+}
+.vv-btn-cancel {
+  background: #1d2632;
+  border: 1px solid #3a4757;
+  color: #dbe3ec;
+}
+.vv-btn-cancel:hover { border-color: #ff6b6b; color: #ff9b9b; }
+.vv-btn-ok {
+  background: #00e676;
+  border: 1px solid #00e676;
+  color: #06130c;
+}
+.vv-btn-ok:hover { opacity: .85; }
+
+.vv-offline-banner {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translate(-50%, 140%);
+  z-index: 10001;
+  max-width: calc(100vw - 32px);
+  background: var(--amber, #f0a500);
+  color: #1a1400;
+  font-size: .78rem;
+  font-weight: 600;
+  padding: 9px 16px;
+  border-radius: 999px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .3);
+  transition: transform .25s ease;
+}
+.vv-offline-banner.show { transform: translate(-50%, 0); }
+
+@media (max-width: 600px) {
+  .vv-toast-stack { top: auto; bottom: 16px; right: 12px; left: 12px; max-width: none; }
+  .vv-offline-banner { bottom: 74px; }
+}
+
+@media print {
+  body { background: #fff !important; }
+  .sidebar, .topbar, .nav-overlay, .db-login-screen, .admin-modal-overlay,
+  .modal-overlay, .obj-modal, .toast, .vv-toast-stack, .vv-offline-banner,
+  #hist-export-csv, #hist-print-pdf { display: none !important; }
+  .app-shell { width: 100% !important; }
+  .section { display: none !important; }
+  .section.active { display: block !important; }
+  .chart-card, .semanal-card, .tabla-wrap, .suc-card { break-inside: avoid; }
+}
