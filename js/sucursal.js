@@ -355,6 +355,7 @@ function guardarVentas() {
   var errorMonto = "";
   RUBROS_VENTAS.forEach(function(r) {
     var raw = document.getElementById("v-" + r.id).value;
+    if (!raw || !String(raw).trim()) return; // casilla vacía = sin monto, no es error
     var parsed = window.VVCore ? VVCore.parseAmount(raw) : { ok: true, value: parseFloat(raw) || 0, error: "" };
     if (!parsed.ok) { errorMonto = parsed.error; return; }
     if (parsed.value > 0) ventas[r.id] = parsed.value;
@@ -1194,6 +1195,7 @@ function abrirModalEditar(reg) {
       var errorEdit = "";
       RUBROS_VENTAS.forEach(function(r) {
         var raw = document.getElementById("edit-v-" + r.id).value;
+        if (!raw || !String(raw).trim()) return; // casilla vacía = sin monto, no es error
         var parsed = window.VVCore ? VVCore.parseAmount(raw) : { ok: true, value: parseFloat(raw) || 0, error: "" };
         if (!parsed.ok) { errorEdit = parsed.error; return; }
         if (parsed.value > 0) ventas[r.id] = parsed.value;
