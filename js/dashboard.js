@@ -1404,7 +1404,7 @@ function renderFacturas() {
     "<td class='fact-td-tot'>" + (totGlobal ? fmtFull(totGlobal) : "—") + "</td>";
   tbody.appendChild(trTot);
 
-  // Lista detallada con filtros
+  // Lista detallada con filtros (siempre dentro del mes seleccionado)
   var filtroSuc    = (document.getElementById("filtro-sucursal")    || {}).value || "";
   var filtroProv   = ((document.getElementById("filtro-proveedor")  || {}).value || "").trim().toLowerCase();
   var filtroDesde  = (document.getElementById("filtro-fecha-desde") || {}).value || "";
@@ -1413,8 +1413,7 @@ function renderFacturas() {
   var listaTbody = document.getElementById("fact-lista-tbody");
   listaTbody.innerHTML = "";
 
-  var baseLista = filtroDesde || filtroHasta ? allFacturas : del_mes;
-  var filtradas = baseLista.filter(function(f) {
+  var filtradas = del_mes.filter(function(f) {
     if (filtroSuc  && f.sucursal !== filtroSuc) return false;
     if (filtroProv && !(f.proveedor || "").toLowerCase().includes(filtroProv)) return false;
     if (filtroDesde && f.fecha < filtroDesde) return false;
@@ -1424,7 +1423,7 @@ function renderFacturas() {
 
   if (!filtradas.length) {
     listaTbody.innerHTML = "<tr><td colspan='6' class='fact-empty-row'>" +
-      (baseLista.length ? "Sin facturas para los filtros aplicados." : "Sin facturas para este mes.") +
+      (del_mes.length ? "Sin facturas para los filtros aplicados en este mes." : "Sin facturas para este mes.") +
       "</td></tr>";
     return;
   }
@@ -1958,24 +1957,70 @@ function renderHistorial(period) {
   });
 
   // Acumulado table — uses the same period (not hardcoded current month)
-  var totalesEl  = document.getElementById("hist-totales-mes");
-  var totGlobal  = 0;
-  var totPorSuc  = sucursales.map(function(suc) {
-    var t = fechas.reduce(function(a, f) { return a + sumField(f, suc, "totalIngresos"); }, 0);
-    totGlobal += t;
-    return t;
+  var totalesEl = document.getElementById("hist-totales-mes");
+  var totGlobal = 0;
+  var diasConGlobal = 0;
+  var mejorGlobal = { fecha: "", val: 0 };
+  var filasSuc = sucursales.map(function(suc) {
+    var total = 0;
+    var diasCon = 0;
+    var mejor = { fecha: "", val: 0 };
+    fechas.forEach(function(f) {
+      var v = sumField(f, suc, "totalIngresos");
+      total += v;
+      if (v > 0) diasCon++;
+      if (v > mejor.val) mejor = { fecha: f, val: v };
+    });
+    totGlobal += total;
+    return { suc: suc, total: total, diasCon: diasCon, prom: diasCon ? Math.round(total / diasCon) : 0, mejor: mejor };
   });
+  fechas.forEach(function(f) {
+    var vDia = sucursales.reduce(function(a, suc) { return a + sumField(f, suc, "totalIngresos"); }, 0);
+    if (vDia > 0) diasConGlobal++;
+    if (vDia > mejorGlobal.val) mejorGlobal = { fecha: f, val: vDia };
+  });
+  var promGlobal = diasConGlobal ? Math.round(totGlobal / diasConGlobal) : 0;
+  filasSuc.sort(function(a, b) { return b.total - a.total || a.suc.localeCompare(b.suc); });
+  var objMes = (period === "custom") ? (historialMesViendo || mesAnterior())
+    : (period === "mes") ? mesActual()
+    : (period === "anterior") ? mesAnterior()
+    : (fechas.length ? fechas[fechas.length - 1].slice(0, 7) : mesActual());
+  var objMetas = todosObjetivos[objMes] || Object.assign({}, OBJETIVOS_DEFAULT);
+  var objTotal = filasSuc.reduce(function(a, r) { return a + (Number(objMetas[r.suc]) || 0); }, 0);
 
-  var thRow = '<tr>';
-  sucursales.forEach(function(suc) { thRow += '<th style="color:' + COLORS[suc] + '">' + suc + '</th>'; });
-  thRow += '<th>TOTAL</th></tr>';
-
-  var tdRow = '<tr>';
-  totPorSuc.forEach(function(t) { tdRow += '<td class="td-ing">' + (t ? fmtM(t) : '—') + '</td>'; });
-  tdRow += '<td class="td-ing" style="font-weight:700">' + fmtM(totGlobal) + '</td></tr>';
+  var theadAc = '<thead><tr>' +
+    '<th style="width:72px">Puesto</th>' +
+    '<th>Sucursal</th>' +
+    '<th style="text-align:right">Total del período</th>' +
+    '<th style="text-align:right">Promedio diario</th>' +
+    '<th style="text-align:right">Mejor día</th>' +
+    '<th style="text-align:right">Objetivo</th>' +
+    '</tr></thead>';
+  var tbodyAc = '<tbody>';
+  filasSuc.forEach(function(r, i) {
+    var mejorTxt = r.mejor.val ? (fechaDDMM(r.mejor.fecha) + ' · ' + fmtFull(r.mejor.val)) : '—';
+    var meta = Number(objMetas[r.suc]) || 0;
+    tbodyAc += '<tr>' +
+      '<td style="font-family:\'JetBrains Mono\',monospace;font-size:.84rem;color:var(--text-muted)">' + (i + 1) + '°</td>' +
+      '<td style="font-weight:700;color:' + COLORS[r.suc] + ';font-size:.9rem">' + r.suc + '</td>' +
+      '<td class="td-ing" style="font-size:.92rem">' + (r.total ? fmtFull(r.total) : '—') + '</td>' +
+      '<td style="text-align:right;font-family:\'JetBrains Mono\',monospace;font-size:.86rem;color:var(--text)">' + (r.prom ? fmtFull(r.prom) : '—') + '</td>' +
+      '<td style="text-align:right;font-size:.84rem;color:var(--text-muted);white-space:nowrap">' + mejorTxt + '</td>' +
+      '<td style="text-align:right;font-family:\'JetBrains Mono\',monospace;font-size:.86rem;color:var(--text-muted)">' + (meta ? fmtFull(meta) : '—') + '</td>' +
+      '</tr>';
+  });
+  var mejorGlobalTxt = mejorGlobal.val ? (fechaDDMM(mejorGlobal.fecha) + ' · ' + fmtFull(mejorGlobal.val)) : '—';
+  tbodyAc += '<tr style="border-top:2px solid var(--border);background:rgba(255,255,255,.03)">' +
+    '<td style="font-family:\'JetBrains Mono\',monospace;font-size:.84rem;color:var(--text-muted)">—</td>' +
+    '<td style="font-weight:700;color:var(--text);font-size:.9rem">TOTAL</td>' +
+    '<td class="td-ing" style="font-weight:700;font-size:.95rem">' + fmtFull(totGlobal) + '</td>' +
+    '<td style="text-align:right;font-family:\'JetBrains Mono\',monospace;font-size:.86rem;font-weight:700;color:var(--text)">' + (promGlobal ? fmtFull(promGlobal) : '—') + '</td>' +
+    '<td style="text-align:right;font-size:.84rem;color:var(--text-muted);white-space:nowrap">' + mejorGlobalTxt + '</td>' +
+    '<td style="text-align:right;font-family:\'JetBrains Mono\',monospace;font-size:.86rem;font-weight:700;color:var(--text-muted)">' + (objTotal ? fmtFull(objTotal) : '—') + '</td>' +
+    '</tr></tbody>';
 
   var tblMes = document.createElement("table");
-  tblMes.innerHTML = '<thead>' + thRow + '</thead><tbody>' + tdRow + '</tbody>';
+  tblMes.innerHTML = theadAc + tbodyAc;
   totalesEl.innerHTML = "";
   totalesEl.appendChild(tblMes);
 
@@ -1983,25 +2028,16 @@ function renderHistorial(period) {
   var resumenWrap = document.getElementById("hist-resumen-wrap");
   var resumenEl   = document.getElementById("hist-resumen");
   if (resumenWrap && resumenEl) {
-    var totEg   = 0;
-    var diasCon = 0;
+    var totEg = 0;
     fechas.forEach(function(f) {
-      var teneDatos = false;
-      sucursales.forEach(function(suc) {
-        totEg += sumField(f, suc, "totalEgresos");
-        if (sumField(f, suc, "totalIngresos") > 0) teneDatos = true;
-      });
-      if (teneDatos) diasCon++;
+      sucursales.forEach(function(suc) { totEg += sumField(f, suc, "totalEgresos"); });
     });
-    var neto   = totGlobal - totEg;
-    var promDia = diasCon > 0 ? Math.round(totGlobal / diasCon) : 0;
     resumenWrap.style.display = "";
     resumenEl.innerHTML =
-      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:6px">' +
+      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:6px">' +
         '<div class="global-card"><div class="gc-label">Ingresos totales</div><div class="gc-val green">' + fmtFull(totGlobal) + '</div></div>' +
-        '<div class="global-card"><div class="gc-label">Egresos totales</div><div class="gc-val red">'   + fmtFull(totEg)    + '</div></div>' +
-        '<div class="global-card"><div class="gc-label">Neto período</div><div class="gc-val" style="color:' + (neto >= 0 ? 'var(--green)' : 'var(--red)') + '">' + fmtFull(neto) + '</div></div>' +
-        '<div class="global-card"><div class="gc-label">Prom. diario</div><div class="gc-val">' + fmtM(promDia) + '</div></div>' +
+        '<div class="global-card"><div class="gc-label">Egresos totales</div><div class="gc-val red">' + fmtFull(totEg) + '</div></div>' +
+        '<div class="global-card"><div class="gc-label">Prom. diario</div><div class="gc-val">' + (promGlobal ? fmtFull(promGlobal) : '—') + '</div></div>' +
       '</div>';
   }
 
@@ -2684,6 +2720,12 @@ function fechaDDMMAAAA(fecha) {
   return partes.length === 3 ? partes[2] + "/" + partes[1] + "/" + partes[0] : fecha;
 }
 
+function fechaDDMM(fecha) {
+  if (!fecha) return "—";
+  var partes = String(fecha).slice(0, 10).split("-");
+  return partes.length === 3 ? partes[2] + "/" + partes[1] : fecha;
+}
+
 function registrarPagoDeuda() {
   var categoria = document.getElementById("deuda-pago-categoria").value;
   var deudaId = document.getElementById("deuda-pago-id").value;
@@ -3130,6 +3172,7 @@ function initFirebase() {
       });
     }
     if (sectionActual === "objetivos") renderObjetivos();
+    if (sectionActual === "historial")  renderHistorial(periodHist);
   });
 
   firebase.database().ref("facturas").on("value", function(snap) {

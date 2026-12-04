@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Verde Tokio — Dashboard</title>
-  <link rel="stylesheet" href="styles/ui.css?v=20261207-1">
+  <link rel="stylesheet" href="styles/ui.css?v=20261207-2">
   <link rel="stylesheet" href="styles/dashboard.css?v=20261202-1">
   <link rel="manifest" href="manifest-dashboard.json">
   <meta name="theme-color" content="#0a0a0a">
@@ -394,10 +394,10 @@
                  list="proveedores-list" autocomplete="off" class="fact-filtro-input">
         </div>
         <div class="fact-filtro-wrap">
-          <input type="date" id="filtro-fecha-desde" class="fact-filtro-input" title="Desde" lang="es-AR">
+          <input type="date" id="filtro-fecha-desde" class="fact-filtro-input" title="Desde" lang="es-AR" data-no-default="1">
         </div>
         <div class="fact-filtro-wrap">
-          <input type="date" id="filtro-fecha-hasta" class="fact-filtro-input" title="Hasta" lang="es-AR">
+          <input type="date" id="filtro-fecha-hasta" class="fact-filtro-input" title="Hasta" lang="es-AR" data-no-default="1">
         </div>
         <button class="fact-filtro-clear" id="btn-limpiar-filtros">✕ Limpiar</button>
       </div>
@@ -814,7 +814,7 @@
   </main>
 
   <script src="js/core.js?v=20261207-1"></script>
-  <script src="js/ui.js?v=20261202-1"></script>
+  <script src="js/ui.js?v=20261203-1"></script>
   <script src="js/fecha-input.js?v=20261202-1"></script>
   <script src="js/dashboard.js?v=20261207-1"></script>
   <script>

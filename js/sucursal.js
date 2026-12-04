@@ -59,19 +59,36 @@ function writeStorage(key, value) {
   }
 }
 
+var MENSAJE_ERROR_FIREBASE = "⚠️ No se pudo conectar con Firebase. Revisá la conexión a internet.";
+
 function firebaseReadyForUi() {
   return !!(window.firebase && typeof window.firebase.database === "function");
+}
+
+function mostrarErrorFirebase(mensaje) {
+  var errorEl = document.getElementById("firebase-error");
+  if (!errorEl) return;
+  errorEl.textContent = mensaje || MENSAJE_ERROR_FIREBASE;
+  errorEl.style.display = "block";
+}
+
+function ocultarErrorFirebase() {
+  var errorEl = document.getElementById("firebase-error");
+  if (errorEl) errorEl.style.display = "none";
+}
+
+function cancelarAvisoErrorFirebase() {
+  if (connErrorTimer) {
+    clearTimeout(connErrorTimer);
+    connErrorTimer = null;
+  }
 }
 
 function ensureFirebaseReady(contextLabel) {
   if (!firebaseReadyForUi()) {
     var label = contextLabel || "la app";
     console.error("[VV Global] Firebase no inicializado para " + label + ". Revisá config.js.");
-    var errorEl = document.getElementById("firebase-error");
-    if (errorEl) {
-      errorEl.style.display = "block";
-      errorEl.textContent = "No se pudo inicializar Firebase. Revisá la configuración del proyecto.";
-    }
+    mostrarErrorFirebase("No se pudo inicializar Firebase. Revisá la configuración del proyecto.");
     return false;
   }
   return true;
@@ -93,6 +110,7 @@ var saldoRef          = null;
 var cierreRef         = null;  // cierre de hoy (para mostrar done-card)
 var cierresAllRef     = null;  // todos los cierres — para encontrar el último
 var connRef           = null;
+var connErrorTimer    = null;
 var saldoSistema      = 0;
 var saldoCierreUltimo = 0;     // contado del último cierre registrado
 var lastSnapTotal     = null;  // cache del último snap de registros para re-renders
@@ -298,6 +316,8 @@ function cambiarSucursalConfirmado() {
   if (cierreRef)     { cierreRef.off();     cierreRef     = null; }
   if (cierresAllRef) { cierresAllRef.off(); cierresAllRef = null; }
   if (connRef)       { connRef.off();       connRef       = null; }
+  cancelarAvisoErrorFirebase();
+  ocultarErrorFirebase();
 
   try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
   try { localStorage.removeItem(AUTH_SUC_KEY); } catch (e) {}
@@ -1269,12 +1289,26 @@ function initConexion() {
   var label = document.getElementById("conn-label");
   if (!dot || !label) return;
   if (connRef) { connRef.off(); connRef = null; }
+  cancelarAvisoErrorFirebase();
   connRef = firebase.database().ref(".info/connected");
   connRef.on("value", function(snap) {
     var online    = snap.val() === true;
     dot.className = "conn-dot " + (online ? "conn-online" : "conn-offline");
     label.textContent = online ? "en línea" : "sin conexión";
     label.className   = "conn-label " + (online ? "conn-label-online" : "conn-label-offline");
+
+    // El aviso de error se oculta apenas vuelve la conexión. Solo se muestra
+    // si hay internet pero Firebase sigue desconectado por unos segundos,
+    // para evitar parpadeos durante la reconexión inicial.
+    if (online) {
+      cancelarAvisoErrorFirebase();
+      ocultarErrorFirebase();
+    } else if (navigator.onLine && !connErrorTimer) {
+      connErrorTimer = setTimeout(function() {
+        connErrorTimer = null;
+        if (navigator.onLine) mostrarErrorFirebase();
+      }, 4000);
+    }
   });
 }
 
@@ -1366,6 +1400,8 @@ function conectarFirebase(sucursal) {
   if (cierreRef)     { cierreRef.off();     cierreRef     = null; }
   if (cierresAllRef) { cierresAllRef.off(); cierresAllRef = null; }
   if (connRef)       { connRef.off();       connRef       = null; }
+  cancelarAvisoErrorFirebase();
+  ocultarErrorFirebase();
 
   try {
     // Registros de hoy — resumen del día
@@ -1378,10 +1414,11 @@ function conectarFirebase(sucursal) {
         });
       }
       registrosHoy = registrosHoy.filter(function(r) { return !r.esEspejoInter || r.afectaCaja; });
+      ocultarErrorFirebase();
       renderResumen();
     }, function(err) {
       console.error("Firebase error:", err);
-      document.getElementById("firebase-error").style.display = "block";
+      mostrarErrorFirebase();
       document.getElementById("resumen-lista").innerHTML = '<div class="empty-state">Sin conexión a Firebase.</div>';
     });
 
@@ -1493,7 +1530,7 @@ function conectarFirebase(sucursal) {
 
   } catch(e) {
     console.error(e);
-    document.getElementById("firebase-error").style.display = "block";
+    mostrarErrorFirebase();
   }
 }
 

@@ -12,7 +12,7 @@
     input.type = "date";
     input.lang = "es-AR";
     input.setAttribute("lang", "es-AR");
-    if (!input.value) input.value = hoyIso();
+    if (!input.value && input.dataset.noDefault !== "1") input.value = hoyIso();
   }
 
   function scan(root) {

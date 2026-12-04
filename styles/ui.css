@@ -95,7 +95,10 @@
   position: fixed;
   left: 50%;
   bottom: 18px;
-  transform: translate(-50%, 140%);
+  transform: translate(-50%, calc(100% + 90px));
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
   z-index: 10001;
   max-width: calc(100vw - 32px);
   background: var(--amber, #f0a500);
@@ -105,9 +108,14 @@
   padding: 9px 16px;
   border-radius: 999px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, .3);
-  transition: transform .25s ease;
+  transition: transform .25s ease, opacity .2s ease;
 }
-.vv-offline-banner.show { transform: translate(-50%, 0); }
+.vv-offline-banner.show {
+  transform: translate(-50%, 0);
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
 
 @media (max-width: 600px) {
   .vv-toast-stack { top: auto; bottom: 16px; right: 12px; left: 12px; max-width: none; }

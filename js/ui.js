@@ -150,13 +150,62 @@
       banner.textContent = "Sin conexión — los cambios se sincronizarán al reconectar.";
       doc.body.appendChild(banner);
     }
-    function update() {
-      banner.classList.toggle("show", !root.navigator.onLine);
-      if (root.navigator.onLine) UI.toast("Conexión restablecida.", "ok", 2500);
+
+    var fueOffline  = !root.navigator.onLine;
+    var timer       = null;
+    var fbConectado = false;
+
+    // navigator.onLine no siempre refleja la conectividad real; si Firebase
+    // logra conectarse, sabemos con certeza que hay conexión.
+    function hayConexion() {
+      return root.navigator.onLine || fbConectado;
     }
-    root.addEventListener("online", update);
-    root.addEventListener("offline", update);
-    banner.classList.toggle("show", !root.navigator.onLine);
+
+    function sync(notificar) {
+      var online = hayConexion();
+      banner.classList.toggle("show", !online);
+      if (!online) {
+        fueOffline = true;
+      } else if (fueOffline) {
+        fueOffline = false;
+        if (notificar) UI.toast("Conexión restablecida.", "ok", 2500);
+      }
+    }
+
+    function onOnline()  { sync(true); }
+    function onOffline() { sync(false); }
+    function revisar()   { sync(true); }
+
+    root.addEventListener("online", onOnline);
+    root.addEventListener("offline", onOffline);
+    doc.addEventListener("visibilitychange", function() {
+      if (!doc.hidden) revisar();
+    });
+
+    // Auto-recuperación: si el navegador no dispara los eventos de red,
+    // reevaluamos periódicamente para que el banner no quede fijo.
+    timer = root.setInterval(revisar, 15000);
+    root.addEventListener("pagehide", function() {
+      if (timer) root.clearInterval(timer);
+      timer = null;
+    });
+    root.addEventListener("pageshow", function() {
+      if (!timer) timer = root.setInterval(revisar, 15000);
+      revisar();
+    });
+
+    try {
+      if (root.firebase && typeof root.firebase.database === "function") {
+        root.firebase.database().ref(".info/connected").on("value", function(snap) {
+          var conectado = snap.val() === true;
+          if (conectado === fbConectado) return;
+          fbConectado = conectado;
+          sync(conectado);
+        });
+      }
+    } catch (e) {}
+
+    sync(false);
   }
 
   UI.downloadCSV = function(filename, rows) {
