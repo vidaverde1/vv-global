@@ -436,6 +436,7 @@ body.sidebar-collapsed .main-content {
 }
 .historial-chart-card canvas { height: 300px !important; }
 .chart-card-donut canvas { max-height: 280px; }
+#chart-sueldos-sucursal { height: 260px !important; max-height: 260px; }
 
 .chart-card-header {
   display: flex;
@@ -1643,6 +1644,23 @@ body.sidebar-collapsed .main-content {
 .emp-td-puesto { color: var(--muted2); font-size: .8rem; }
 .emp-td-sueldo { font-family: 'JetBrains Mono', monospace; font-weight: 600; color: var(--green); white-space: nowrap; }
 .emp-td-acc    { white-space: nowrap; }
+
+.emp-pago-wrap { display: inline-flex; align-items: center; gap: 6px; min-width: 170px; }
+.emp-pago-prefix { color: var(--muted); font-size: .75rem; font-family: 'JetBrains Mono', monospace; }
+.emp-pago-input {
+  width: 96px; min-width: 0; padding: 6px 8px; border-radius: 6px;
+  border: 1px solid var(--border2); background: var(--bg3); color: var(--text);
+  font-family: 'JetBrains Mono', monospace; font-size: .78rem;
+}
+.emp-pago-input:focus { outline: none; border-color: var(--green); }
+.emp-btn-pago-max {
+  padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border2);
+  background: transparent; color: var(--muted2); font-size: .68rem; font-weight: 700; cursor: pointer;
+}
+.emp-btn-pago-max:hover, .emp-btn-pago-max.active { border-color: var(--green); color: var(--green); background: var(--green-dim); }
+.emp-pago-sub { margin-top: 4px; font-size: .66rem; color: var(--muted); }
+.emp-pago-sub.ok { color: var(--green); }
+.emp-pago-sub.parcial { color: var(--amber); }
 
 /* ===================== RESPONSIVE ===================== */
 @media (max-width: 600px) {

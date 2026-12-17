@@ -104,6 +104,7 @@ var tipoMovActual     = "egreso";
 var diasHistorialVista = 7;
 var diasGraficoVista   = 30;
 var diasInsightsVista  = 30;
+var rangoInsightsModo  = "days"; // days | month | prev-month
 var chartVentasSuc     = null;
 var dbRef             = null;
 var saldoRef          = null;
@@ -113,6 +114,7 @@ var connRef           = null;
 var connErrorTimer    = null;
 var saldoSistema      = 0;
 var saldoCierreUltimo = 0;     // contado del último cierre registrado
+var saldoCierreFecha  = "";    // fecha del último cierre usado como base
 var lastSnapTotal     = null;  // cache del último snap de registros para re-renders
 
 // ===================== AUTH =====================
@@ -746,25 +748,28 @@ function renderCierre(cierreSnap) {
 
 // ===================== SALDO DE EFECTIVO =====================
 
-// Movimientos del día operativo para esta sucursal.
-// La base (saldoCierreUltimo) se suma en conectarFirebase al recibir el snap de cierres.
-function calcularSaldoDesdeSnap(snapTotal) {
-  var fecha = fechaOperativa();
+// Movimientos de caja desde una fecha (exclusiva) hasta hoy (inclusiva).
+// Base = último cierre registrado; si no hay cierres, se acumula desde el inicio.
+function calcularSaldoDesdeSnap(snapTotal, desdeFechaExcl) {
+  var hoy = fechaOperativa();
   var saldo = 0;
   if (!snapTotal || !snapTotal.exists()) return saldo;
-
-  var sucSnap = snapTotal.child(fecha).child(sucursalActual);
-  if (!sucSnap.exists()) return saldo;
-
-  sucSnap.forEach(function(regSnap) {
-    var r = regSnap.val();
-    if (r.esEspejoInter && !r.afectaCaja) return;
-    if (r.tipo === "ventas") {
-      saldo += (r.ventas && r.ventas.efectivo) ? r.ventas.efectivo : 0;
-    } else if (r.tipo === "movimientos") {
-      saldo += r.totalIngInter || 0;
-      saldo -= r.totalEgresos  || 0;
-    }
+  snapTotal.forEach(function(daySnap) {
+    var fecha = daySnap.key;
+    if (fecha > hoy) return;
+    if (desdeFechaExcl && fecha <= desdeFechaExcl) return;
+    var sucSnap = daySnap.child(sucursalActual);
+    if (!sucSnap.exists()) return;
+    sucSnap.forEach(function(regSnap) {
+      var r = regSnap.val();
+      if (r.esEspejoInter && !r.afectaCaja) return;
+      if (r.tipo === "ventas") {
+        saldo += (r.ventas && r.ventas.efectivo) ? r.ventas.efectivo : 0;
+      } else if (r.tipo === "movimientos") {
+        saldo += r.totalIngInter || 0;
+        saldo -= r.totalEgresos  || 0;
+      }
+    });
   });
   return saldo;
 }
@@ -785,7 +790,23 @@ function actualizarSaldoBanner(saldo) {
 }
 
 // ===================== GRÁFICO DE VENTAS =====================
+function diasMesSucursal(offsetMes) {
+  var d = new Date(fechaOperativa() + "T12:00:00");
+  d.setDate(1);
+  d.setMonth(d.getMonth() + (offsetMes || 0));
+  var y = d.getFullYear();
+  var m = d.getMonth();
+  var last = new Date(y, m + 1, 0).getDate();
+  var dias = [];
+  for (var i = 1; i <= last; i++) {
+    dias.push(y + "-" + String(m + 1).padStart(2, "0") + "-" + String(i).padStart(2, "0"));
+  }
+  return dias;
+}
+
 function diasGraficoVentasSucursal() {
+  if (rangoInsightsModo === "month") return diasMesSucursal(0);
+  if (rangoInsightsModo === "prev-month") return diasMesSucursal(-1);
   var dias = [];
   var d = new Date(fechaOperativa() + "T12:00:00");
   for (var i = 0; i < diasGraficoVista; i++) {
@@ -935,10 +956,34 @@ function renderInsightsSucursal(snapTotal) {
 
   var hoy = fechaOperativa();
   var n = diasInsightsVista;
+  var rango = null;
+  if (rangoInsightsModo === "month" || rangoInsightsModo === "prev-month") {
+    var fechasR = diasGraficoVentasSucursal();
+    var serieR = fechasR.map(function(f) { return { fecha: f, total: totalVentasDiaSucursal(snapTotal, f) }; });
+    var totalR = serieR.reduce(function(a, d) { return a + d.total; }, 0);
+    var activosR = serieR.filter(function(d) { return d.total > 0; }).length;
+    var mejorR = { fecha: "", total: -1 };
+    serieR.forEach(function(d) { if (d.total > mejorR.total) mejorR = d; });
+    var prevR = (rangoInsightsModo === "month" ? diasMesSucursal(-1) : diasMesSucursal(-2)).map(function(f) { return totalVentasDiaSucursal(snapTotal, f); });
+    var prevTotalR = prevR.reduce(function(a, b) { return a + b; }, 0);
+    rango = {
+      days: fechasR.length,
+      total: totalR,
+      average: serieR.length ? Math.round(totalR / serieR.length) : 0,
+      activeDays: activosR,
+      best: mejorR.total > 0 ? mejorR : { fecha: "", total: 0 },
+      todayTotal: totalVentasDiaSucursal(snapTotal, hoy),
+      previousTotal: prevTotalR,
+      delta: prevTotalR > 0 ? ((totalR - prevTotalR) / prevTotalR) * 100 : (totalR > 0 ? 100 : null),
+      series: serieR,
+      meta: (function(){ var base = prevR.slice(-30).filter(function(v){ return v > 0; }); if (!base.length) return 0; return Math.round(base.reduce(function(a,b){return a+b;},0)/base.length); })(),
+      label: rangoInsightsModo === "month" ? "Este mes" : "Mes anterior"
+    };
+  }
   var mapa = mapaVentasSucursal(snapTotal, hoy, Math.max(n * 2, 120));
-  var ins = window.VVCore && VVCore.salesInsights
+  var ins = rango || (window.VVCore && VVCore.salesInsights
     ? VVCore.salesInsights(mapa, { days: n, hoy: hoy })
-    : null;
+    : null);
   if (!ins) {
     msgEl.textContent = "No se pudieron calcular las estadísticas.";
     kpisEl.innerHTML = "";
@@ -956,7 +1001,7 @@ function renderInsightsSucursal(snapTotal) {
   var meta       = ins.meta;
   var mejorHoy   = mejor.total > 0 && mejor.fecha === hoy;
 
-  subEl.textContent = "Últimos " + n + " días · Total " + fmtObj(total) + (delta === null ? "" : " · " + (delta >= 0 ? "+" : "") + delta.toFixed(1).replace(".", ",") + "% vs. anterior");
+  subEl.textContent = (ins.label ? ins.label : ("Últimos " + ins.days + " días")) + " · Total " + fmtObj(total) + (delta === null ? "" : " · " + (delta >= 0 ? "+" : "") + delta.toFixed(1).replace(".", ",") + "% vs. anterior");
 
   var mensaje;
   if (ventasHoy <= 0) {
@@ -994,7 +1039,7 @@ function renderInsightsSucursal(snapTotal) {
 
   kpisEl.innerHTML =
     '<div class="insight-kpi"><div class="ik-label">Ventas de hoy</div><div class="ik-value green">' + fmtObj(ventasHoy) + '</div><div class="ik-sub">' + (meta ? "Meta " + fmtObj(meta) : "Sin meta aún") + '</div></div>' +
-    '<div class="insight-kpi"><div class="ik-label">Total del período</div><div class="ik-value">' + fmtObj(total) + '</div><div class="ik-sub">' + n + ' días</div></div>' +
+    '<div class="insight-kpi"><div class="ik-label">Total del período</div><div class="ik-value">' + fmtObj(total) + '</div><div class="ik-sub">' + ins.days + ' días</div></div>' +
     '<div class="insight-kpi"><div class="ik-label">Promedio diario</div><div class="ik-value">' + fmtObj(prom) + '</div><div class="ik-sub">' + activos + ' días con ventas</div></div>' +
     '<div class="insight-kpi"><div class="ik-label">Mejor día</div><div class="ik-value">' + (mejor.total > 0 ? fmtObj(mejor.total) : "—") + '</div><div class="ik-sub">' + (mejor.total > 0 ? fechaCortaSuc(mejor.fecha) : "Sin ventas aún") + '</div></div>';
 
@@ -1400,6 +1445,9 @@ function conectarFirebase(sucursal) {
   if (cierreRef)     { cierreRef.off();     cierreRef     = null; }
   if (cierresAllRef) { cierresAllRef.off(); cierresAllRef = null; }
   if (connRef)       { connRef.off();       connRef       = null; }
+  saldoCierreUltimo = 0;
+  saldoCierreFecha = "";
+  saldoSistema = 0;
   cancelarAvisoErrorFirebase();
   ocultarErrorFirebase();
 
@@ -1444,8 +1492,8 @@ function conectarFirebase(sucursal) {
         renderHistorialSucursal();
       }
 
-      // Saldo = último cierre + movimientos de hoy
-      saldoSistema = saldoCierreUltimo + calcularSaldoDesdeSnap(snapTotal);
+      // Saldo = último cierre + movimientos desde ese cierre hasta hoy (incluye días sin cierre)
+      saldoSistema = saldoCierreUltimo + calcularSaldoDesdeSnap(snapTotal, saldoCierreFecha || null);
       actualizarSaldoBanner(saldoSistema);
       var sistemaEl = document.getElementById("cierre-saldo-sistema");
       if (sistemaEl) sistemaEl.textContent = fmt(saldoSistema);
@@ -1453,17 +1501,18 @@ function conectarFirebase(sucursal) {
       renderInsightsSucursal(snapTotal);
     });
 
-    // Todos los cierres de esta sucursal — busca el último registrado
+    // Todos los cierres de esta sucursal — usa el ÚLTIMO cierre como base
+    // y suma movimientos DESDE ese día (inclusive días sin cierre) hasta hoy.
     cierresAllRef = firebase.database().ref("cierres");
     cierresAllRef.on("value", function(snap) {
-      var ultimoContado  = null; // null = no hay cierre registrado
+      var ultimoContado  = null;
       var ultimaFecha    = "";
       var hoy            = fechaOperativa();
 
       if (snap.exists()) {
         snap.forEach(function(daySnap) {
           var fecha = daySnap.key;
-          if (fecha >= hoy) return; // solo días anteriores
+          if (fecha >= hoy) return; // solo cierres anteriores
           var sucSnap = daySnap.child(sucursal);
           if (sucSnap.exists() && sucSnap.val().contado != null) {
             if (fecha > ultimaFecha) {
@@ -1474,51 +1523,15 @@ function conectarFirebase(sucursal) {
         });
       }
 
-      // Si hay cierre registrado usamos su contado.
-      // Si no hay cierre (se olvidaron), calculamos el saldo del último día hábil
-      // anterior desde los registros, para que el efectivo no quede en $0.
-      if (ultimoContado !== null) {
-        saldoCierreUltimo = ultimoContado;
-        conSnapTotal(function(snapTotal) {
-          saldoSistema = saldoCierreUltimo + calcularSaldoDesdeSnap(snapTotal);
-          actualizarSaldoBanner(saldoSistema);
-          var sistemaEl = document.getElementById("cierre-saldo-sistema");
-          if (sistemaEl) sistemaEl.textContent = fmt(saldoSistema);
-        });
-      } else {
-        // Sin cierre previo: buscar el último día hábil con registros y usarlo como base
-        conSnapTotal(function(snapTotal) {
-          var baseEfvo  = 0;
-          var baseFecha = "";
-          if (snapTotal.exists()) {
-            snapTotal.forEach(function(daySnap) {
-              if (daySnap.key >= hoy) return;
-              var sucSnap = daySnap.child(sucursal);
-              if (sucSnap.exists() && daySnap.key > baseFecha) {
-                baseFecha = daySnap.key;
-              }
-            });
-            if (baseFecha) {
-              var sucSnap = snapTotal.child(baseFecha).child(sucursal);
-              sucSnap.forEach(function(regSnap) {
-                var r = regSnap.val();
-                if (r.esEspejoInter && !r.afectaCaja) return;
-                if (r.tipo === "ventas") {
-                  baseEfvo += (r.ventas && r.ventas.efectivo) ? r.ventas.efectivo : 0;
-                } else if (r.tipo === "movimientos") {
-                  baseEfvo += r.totalIngInter || 0;
-                  baseEfvo -= r.totalEgresos  || 0;
-                }
-              });
-            }
-          }
-          saldoCierreUltimo = baseEfvo;
-          saldoSistema = saldoCierreUltimo + calcularSaldoDesdeSnap(snapTotal);
-          actualizarSaldoBanner(saldoSistema);
-          var sistemaEl = document.getElementById("cierre-saldo-sistema");
-          if (sistemaEl) sistemaEl.textContent = fmt(saldoSistema);
-        });
-      }
+      conSnapTotal(function(snapTotal) {
+        saldoCierreUltimo = (ultimoContado !== null) ? ultimoContado : 0;
+        saldoCierreFecha  = ultimaFecha || "";
+        // si hubo cierre: acumular desde esa fecha (exclusiva); si no, desde el inicio
+        saldoSistema = saldoCierreUltimo + calcularSaldoDesdeSnap(snapTotal, saldoCierreFecha || null);
+        actualizarSaldoBanner(saldoSistema);
+        var sistemaEl = document.getElementById("cierre-saldo-sistema");
+        if (sistemaEl) sistemaEl.textContent = fmt(saldoSistema);
+      });
     });
 
     // Cierre de hoy — solo para mostrar done-card al empleado
@@ -1545,11 +1558,17 @@ document.addEventListener("DOMContentLoaded", function() {
 
   var insightsRangeEl = document.getElementById("insights-range");
   if (insightsRangeEl) insightsRangeEl.addEventListener("click", function(e) {
-    var button = e.target.closest("button[data-days]");
+    var button = e.target.closest("button[data-days], button[data-range]");
     if (!button) return;
-    var dias = parseInt(button.getAttribute("data-days"), 10);
-    diasInsightsVista = dias;
-    diasGraficoVista = dias;
+    var range = button.getAttribute("data-range");
+    if (range) {
+      rangoInsightsModo = range;
+    } else {
+      rangoInsightsModo = "days";
+      var dias = parseInt(button.getAttribute("data-days"), 10);
+      diasInsightsVista = dias;
+      diasGraficoVista = dias;
+    }
     document.querySelectorAll("#insights-range button").forEach(function(item) { item.classList.toggle("active", item === button); });
     if (lastSnapTotal) renderGraficoSucursal(lastSnapTotal);
     renderInsightsSucursal(lastSnapTotal);

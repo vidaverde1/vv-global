@@ -2788,6 +2788,13 @@ function cicloActual() {
   return d.getDate() < 23 ? sumarMes(mesActual(), -1) : mesActual();
 }
 
+function pagoEmpleadoCiclo(emp, ciclo) {
+  var base = Number(emp.sueldoBase) || 0;
+  if (emp.pagoCiclo === ciclo && emp.pagoMonto != null) return Math.min(base, Math.max(0, Number(emp.pagoMonto) || 0));
+  if (emp.pagadoCiclo === ciclo) return base; // compat
+  return 0;
+}
+
 function resumenSueldos(empleados) {
   var ciclo = cicloActual();
   var total = 0;
@@ -2795,7 +2802,7 @@ function resumenSueldos(empleados) {
   (empleados || allEmpleados).forEach(function(emp) {
     var base = Number(emp.sueldoBase) || 0;
     total += base;
-    if (emp.pagadoCiclo === ciclo) pagado += base;
+    pagado += pagoEmpleadoCiclo(emp, ciclo);
   });
   return { ciclo: ciclo, total: total, pagado: pagado, pendiente: Math.max(total - pagado, 0) };
 }
@@ -2824,15 +2831,15 @@ function renderSueldos() {
       return allEmpleados.filter(function(emp) { return emp.sucursal === suc; }).reduce(function(sum, emp) { return sum + (Number(emp.sueldoBase) || 0); }, 0);
     });
     var pagos = SUCURSALES.map(function(suc) {
-      return allEmpleados.filter(function(emp) { return emp.sucursal === suc && emp.pagadoCiclo === cicloActualId; }).reduce(function(sum, emp) { return sum + (Number(emp.sueldoBase) || 0); }, 0);
+      return allEmpleados.filter(function(emp) { return emp.sucursal === suc; }).reduce(function(sum, emp) { return sum + pagoEmpleadoCiclo(emp, cicloActualId); }, 0);
     });
     charts.sueldos = new Chart(document.getElementById("chart-sueldos-sucursal"), {
       type: "bar",
       data: { labels: SUCURSALES, datasets: [
         { label: "Pagado", data: pagos, backgroundColor: "#00e676bb", stack: "sueldos" },
-        { label: "Pendiente", data: bases.map(function(base, index) { return base - pagos[index]; }), backgroundColor: "#f0a500bb", stack: "sueldos" }
+        { label: "Pendiente", data: bases.map(function(base, index) { return Math.max(base - pagos[index], 0); }), backgroundColor: "#f0a500bb", stack: "sueldos" }
       ] },
-      options: { responsive: true, plugins: { legend: { position: chartLegendPosition("top"), labels: { color: "#aaa", font: { size: window.innerWidth < 768 ? 9 : 11 }, boxWidth: 8, padding: 8 } }, tooltip: { callbacks: { label: function(ctx) { return ctx.dataset.label + ": " + fmtFull(ctx.raw); } } } }, scales: { x: { stacked: true, ticks: { color: "#aaa", font: { size: 9 } }, grid: { display: false } }, y: { stacked: true, ticks: { color: "#888", font: { size: 9 }, callback: function(value) { return fmtM(value); } }, grid: { color: "#26313c" } } } }
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: chartLegendPosition("top"), labels: { color: "#aaa", font: { size: window.innerWidth < 768 ? 9 : 11 }, boxWidth: 8, padding: 8 } }, tooltip: { callbacks: { label: function(ctx) { return ctx.dataset.label + ": " + fmtFull(ctx.raw); } } } }, scales: { x: { stacked: true, ticks: { color: "#aaa", font: { size: 9 } }, grid: { display: false } }, y: { stacked: true, ticks: { color: "#888", font: { size: 9 }, callback: function(value) { return fmtM(value); } }, grid: { color: "#26313c" } } } }
     });
   }
 
@@ -2841,7 +2848,7 @@ function renderSueldos() {
   tbody.innerHTML = "";
 
   if (!empleadosVisibles.length) {
-    tbody.innerHTML = "<tr><td colspan='8' class='fact-empty-row'>Sin empleados registrados.</td></tr>";
+    tbody.innerHTML = "<tr><td colspan='7' class='fact-empty-row'>Sin empleados registrados.</td></tr>";
     return;
   }
 
@@ -2854,7 +2861,7 @@ function renderSueldos() {
       : "⇅";
   });
 
-  var NUMERIC = ["sueldoBase", "dni"];
+  var NUMERIC = ["sueldoBase"];
   var sorted  = empleadosVisibles.slice().sort(function(a, b) {
     var va = a[sueldosSortCol] != null ? a[sueldosSortCol] : "";
     var vb = b[sueldosSortCol] != null ? b[sueldosSortCol] : "";
@@ -2870,18 +2877,23 @@ function renderSueldos() {
   var ciclo = cicloActual();
   sorted.forEach(function(emp) {
     var c      = COLORS[emp.sucursal] || "#888";
-    var pagado = emp.pagadoCiclo === ciclo;
+    var base   = Number(emp.sueldoBase) || 0;
+    var pagado = pagoEmpleadoCiclo(emp, ciclo);
+    var completo = base > 0 && pagado >= base;
     var tr     = document.createElement("tr");
     tr.innerHTML =
-      "<td class='emp-td-id'>"     + esc(emp.id     || "—") + "</td>" +
       "<td class='emp-td-nombre'>" + esc(emp.nombre  || "—") + "</td>" +
-      "<td class='emp-td-dni'>"    + esc(emp.dni     || "—") + "</td>" +
       "<td><span class='fact-suc-badge' style='color:" + c + "'>" + esc(emp.sucursal || "—") + "</span></td>" +
+      "<td class='emp-td-sueldo'>" + fmtFull(base) + "</td>" +
       "<td class='emp-td-puesto'>" + esc(emp.puesto  || "—") + "</td>" +
-      "<td class='emp-td-sueldo'>" + fmtFull(emp.sueldoBase || 0) + "</td>" +
-      "<td style='text-align:center'>" +
-        "<input type='checkbox' class='emp-pagado-check' data-id='" + emp._id + "'" + (pagado ? " checked" : "") +
-        " title='Pagado 100% — ciclo " + ciclo + "' style='width:16px;height:16px;cursor:pointer;accent-color:var(--green)'>" +
+      "<td class='emp-td-id'>"     + esc(emp.id     || "—") + "</td>" +
+      "<td class='emp-td-pago'>" +
+        "<div class='emp-pago-wrap'>" +
+          "<span class='emp-pago-prefix'>$</span>" +
+          "<input type='number' class='emp-pago-input' data-id='" + emp._id + "' min='0' max='" + base + "' step='1' value='" + (pagado || "") + "' placeholder='0'>" +
+          "<button class='emp-btn-pago-max" + (completo ? " active" : "") + "' data-id='" + emp._id + "' title='Marcar 100%'>100%</button>" +
+        "</div>" +
+        "<div class='emp-pago-sub " + (completo ? "ok" : (pagado > 0 ? "parcial" : "")) + "'>" + (completo ? "Pagado" : (pagado > 0 ? "Resta " + fmtFull(Math.max(base - pagado, 0)) : "Pendiente")) + "</div>" +
       "</td>" +
       "<td class='emp-td-acc'>" +
         "<button class='emp-btn-edit' data-id='" + emp._id + "'>✎</button>" +
@@ -2896,19 +2908,45 @@ function renderSueldos() {
   tbody.querySelectorAll(".fact-btn-del").forEach(function(btn) {
     btn.addEventListener("click", function() { eliminarEmpleado(btn.getAttribute("data-id")); });
   });
-  tbody.querySelectorAll(".emp-pagado-check").forEach(function(cb) {
-    cb.addEventListener("change", function() {
-      var empId = cb.getAttribute("data-id");
+
+  function guardarPagoParcial(empId, monto) {
+    var emp = allEmpleados.find(function(item) { return item._id === empId; });
+    if (!emp) return;
+    var base = Number(emp.sueldoBase) || 0;
+    var valor = Math.min(base, Math.max(0, Math.round(Number(monto) || 0)));
+    var prevCiclo = emp.pagoCiclo;
+    var prevMonto = emp.pagoMonto;
+    var prevLegacy = emp.pagadoCiclo;
+    emp.pagoCiclo = valor > 0 ? cicloActualId : "";
+    emp.pagoMonto = valor;
+    emp.pagadoCiclo = valor >= base && base > 0 ? cicloActualId : "";
+    renderSueldos();
+    firebase.database().ref("empleados/" + empId).update({
+      pagoCiclo: emp.pagoCiclo,
+      pagoMonto: valor,
+      pagadoCiclo: emp.pagadoCiclo
+    }).catch(function(err) {
+      emp.pagoCiclo = prevCiclo;
+      emp.pagoMonto = prevMonto;
+      emp.pagadoCiclo = prevLegacy;
+      renderSueldos();
+      alert("No se pudo actualizar el pago: " + err.message);
+    });
+  }
+
+  tbody.querySelectorAll(".emp-pago-input").forEach(function(inp) {
+    inp.addEventListener("change", function() {
+      guardarPagoParcial(inp.getAttribute("data-id"), inp.value);
+    });
+  });
+  tbody.querySelectorAll(".emp-btn-pago-max").forEach(function(btn) {
+    btn.addEventListener("click", function() {
+      var empId = btn.getAttribute("data-id");
       var emp = allEmpleados.find(function(item) { return item._id === empId; });
       if (!emp) return;
-      var estadoAnterior = emp.pagadoCiclo;
-      emp.pagadoCiclo = cb.checked ? cicloActualId : "";
-      renderSueldos();
-      firebase.database().ref("empleados/" + empId + "/pagadoCiclo").set(emp.pagadoCiclo).catch(function(err) {
-        emp.pagadoCiclo = estadoAnterior;
-        renderSueldos();
-        alert("No se pudo actualizar el pago: " + err.message);
-      });
+      var base = Number(emp.sueldoBase) || 0;
+      var actual = pagoEmpleadoCiclo(emp, cicloActualId);
+      guardarPagoParcial(empId, actual >= base ? 0 : base);
     });
   });
 }
@@ -3033,6 +3071,54 @@ function eliminarEmpleado(id) {
   });
 }
 
+function exportarEmpleadosExcel() {
+  if (!allEmpleados.length) { UI.toast("No hay empleados para exportar.", "error"); return; }
+  var ciclo = cicloActual();
+  var filtroSuc = document.getElementById("sueldos-sucursal-filtro").value;
+  var busqueda = document.getElementById("sueldos-buscar").value.trim().toLowerCase();
+  var lista = allEmpleados.filter(function(emp) {
+    if (filtroSuc && emp.sucursal !== filtroSuc) return false;
+    return !busqueda || [emp.nombre, emp.id, emp.dni, emp.puesto].some(function(v) { return String(v || "").toLowerCase().includes(busqueda); });
+  }).sort(function(a, b) { return String(a.nombre || "").localeCompare(String(b.nombre || ""), "es"); });
+  if (!lista.length) { UI.toast("No hay empleados para exportar.", "error"); return; }
+
+  var header = ["ID / Legajo", "Nombre completo", "DNI", "Sucursal", "Puesto", "Sueldo base", "Abonado ciclo " + ciclo, "Pendiente ciclo " + ciclo, "Estado ciclo " + ciclo, "Ciclo pago", "Registrado"];
+  var rows = [header];
+  lista.forEach(function(emp) {
+    var base = Number(emp.sueldoBase) || 0;
+    var pagado = pagoEmpleadoCiclo(emp, ciclo);
+    var pendiente = Math.max(base - pagado, 0);
+    rows.push([
+      emp.id || "", emp.nombre || "", emp.dni || "", emp.sucursal || "", emp.puesto || "",
+      base, pagado, pendiente,
+      (base > 0 && pagado >= base) ? "Pagado" : (pagado > 0 ? "Parcial" : "Pendiente"),
+      emp.pagoCiclo || emp.pagadoCiclo || "",
+      emp.timestamp ? new Date(emp.timestamp).toLocaleString("es-AR") : ""
+    ]);
+  });
+  function escXml(v) {
+    return String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  var xml = '<?xml version="1.0"?>\n<?mso-application progid="Excel.Sheet"?>\n' +
+    '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">' +
+    '<Styles><Style ss:ID="hdr"><Font ss:Bold="1"/><Interior ss:Color="#DDEBF7" ss:Pattern="Solid"/></Style></Styles>' +
+    '<Worksheet ss:Name="Empleados"><Table>' + rows.map(function(row, i) {
+      return '<Row>' + row.map(function(v) {
+        var num = typeof v === "number" && isFinite(v);
+        return '<Cell' + (i === 0 ? ' ss:StyleID="hdr"' : '') + '><Data ss:Type="' + (num ? "Number" : "String") + '">' + (num ? v : escXml(v)) + '</Data></Cell>';
+      }).join("") + '</Row>';
+    }).join("") + '</Table></Worksheet></Workbook>';
+  var blob = new Blob(["\ufeff" + xml], { type: "application/vnd.ms-excel;charset=utf-8;" });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement("a");
+  a.href = url;
+  a.download = "empleados_" + fechaOperativa() + ".xls";
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(function() { URL.revokeObjectURL(url); a.remove(); }, 100);
+  UI.toast("Lista de empleados exportada.", "ok");
+}
+
 function initSueldos() {
   var content = document.getElementById("sueldos-content");
 
@@ -3045,6 +3131,7 @@ function initSueldos() {
 
   content.style.display = "block";
   document.getElementById("btn-guardar-empleado").onclick = guardarEmpleado;
+  document.getElementById("btn-export-empleados").onclick = exportarEmpleadosExcel;
 
   // One-time event handler setup
   if (!sueldosInitedOnce) {

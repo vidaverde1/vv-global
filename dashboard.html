@@ -692,18 +692,18 @@
         <div class="fact-filtros sueldos-filtros">
           <select id="sueldos-sucursal-filtro" class="fact-filtro-select"><option value="">Todas las sucursales</option><option value="NAZCA">NAZCA</option><option value="OLAZABAL">OLAZABAL</option><option value="CUENCA">CUENCA</option><option value="BEIRO">BEIRO</option><option value="GOYENA">GOYENA</option></select>
           <input type="search" id="sueldos-buscar" class="fact-filtro-input" placeholder="Buscar empleado...">
+          <button type="button" class="fact-filtro-clear" id="btn-export-empleados" title="Exportar empleados a Excel">⬇ Excel</button>
         </div>
         <div class="fact-lista-wrap" style="overflow-x:auto">
           <table class="fact-lista-tabla" id="emp-tabla" style="min-width:680px">
             <thead>
               <tr>
-                <th class="emp-th-sort" data-col="id" style="cursor:pointer;user-select:none;white-space:nowrap">ID <span class="sort-icon">⇅</span></th>
                 <th class="emp-th-sort" data-col="nombre" style="cursor:pointer;user-select:none;white-space:nowrap">Nombre <span class="sort-icon">⇅</span></th>
-                <th class="emp-th-sort" data-col="dni" style="cursor:pointer;user-select:none;white-space:nowrap">DNI <span class="sort-icon">⇅</span></th>
                 <th class="emp-th-sort" data-col="sucursal" style="cursor:pointer;user-select:none;white-space:nowrap">Sucursal <span class="sort-icon">⇅</span></th>
-                <th class="emp-th-sort" data-col="puesto" style="cursor:pointer;user-select:none;white-space:nowrap">Puesto <span class="sort-icon">⇅</span></th>
                 <th class="emp-th-sort" data-col="sueldoBase" style="cursor:pointer;user-select:none;white-space:nowrap">Sueldo Base <span class="sort-icon">⇅</span></th>
-                <th style="white-space:nowrap" title="Pagado 100% este ciclo de pago">Pagado</th>
+                <th class="emp-th-sort" data-col="puesto" style="cursor:pointer;user-select:none;white-space:nowrap">Puesto <span class="sort-icon">⇅</span></th>
+                <th class="emp-th-sort" data-col="id" style="cursor:pointer;user-select:none;white-space:nowrap">ID <span class="sort-icon">⇅</span></th>
+                <th style="white-space:nowrap" title="Monto abonado este ciclo">Abonado</th>
                 <th></th>
               </tr>
             </thead>
