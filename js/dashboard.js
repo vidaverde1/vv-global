@@ -1498,6 +1498,15 @@ function renderTopFacturas(facturas) {
   });
 }
 
+function syncFactMedio() {
+  var sel = document.getElementById("fact-medioPago");
+  var wrap = document.getElementById("fact-diasCheque-wrap");
+  var dias = document.getElementById("fact-diasCheque");
+  if (!sel || !wrap || !dias) return;
+  wrap.style.display = sel.value === "cheque" ? "" : "none";
+  if (sel.value !== "cheque") dias.value = "";
+}
+
 function guardarFactura() {
   var suc    = document.getElementById("fact-sucursal").value;
   var prov   = document.getElementById("fact-proveedor").value.trim();
@@ -1523,10 +1532,19 @@ function guardarFactura() {
       return;
     }
     btn.textContent = "Guardando...";
-    firebase.database().ref("facturas").push({
+    var extra = {};
+    var provId = buildProvLookup()[prov.toLowerCase()] || null;
+    if (provId) extra.proveedorId = provId;
+    var medio = document.getElementById("fact-medioPago").value;
+    if (medio) extra.medioPago = medio;
+    if (medio === "cheque") {
+      var dias = parseInt(document.getElementById("fact-diasCheque").value, 10);
+      if (!isNaN(dias) && dias >= 0) extra.diasCheque = dias;
+    }
+    firebase.database().ref("facturas").push(Object.assign({
       sucursal: suc, proveedor: prov, numero: numero,
       fecha: fecha, monto: monto, timestamp: Date.now()
-    })
+    }, extra))
     .then(function() {
       if (window.VVCore) VVCore.audit("factura.crear", suc + " · " + prov + " · " + fmtFull(monto));
       UI.toast("Factura guardada.", "ok");
@@ -1535,6 +1553,9 @@ function guardarFactura() {
       document.getElementById("fact-numero").value    = "";
       document.getElementById("fact-fecha").value     = today();
       document.getElementById("fact-monto").value     = "";
+      document.getElementById("fact-medioPago").value = "";
+      document.getElementById("fact-diasCheque").value = "";
+      syncFactMedio();
     })
     .catch(function(e) { alert("Error al guardar: " + e.message); })
     .finally(function() { btn.disabled = false; btn.textContent = "+ Cargar Factura"; });
@@ -1570,6 +1591,22 @@ function exportarFacturasCSV() {
 function initFacturas() {
   facturasMesViendo = mesActual();
   document.getElementById("fact-fecha").value = today();
+  var selMedio  = document.getElementById("fact-medioPago");
+  var diasInput = document.getElementById("fact-diasCheque");
+  function cargarFichaFactura() {
+    var prov = document.getElementById("fact-proveedor").value.trim().toLowerCase();
+    var pid = buildProvLookup()[prov];
+    var p = pid ? allProveedores.find(function(x) { return x._id === pid; }) : null;
+    var mp = p && p.ficha && p.ficha.mediosPago ? p.ficha.mediosPago : {};
+    var activos = PROV_FICHA_MEDIOS.filter(function(k) { return mp[k] === true; });
+    selMedio.value = activos.length === 1 ? activos[0] : "";
+    diasInput.value = mp.cheque === true && p.ficha.diasCheque != null ? p.ficha.diasCheque : "";
+    syncFactMedio();
+  }
+  document.getElementById("fact-proveedor").addEventListener("change", cargarFichaFactura);
+  selMedio.addEventListener("change", syncFactMedio);
+  syncFactMedio();
+
   document.getElementById("btn-guardar-fact").addEventListener("click", guardarFactura);
   document.getElementById("btn-export-facturas").addEventListener("click", exportarFacturasCSV);
   document.getElementById("btn-ver-proveedores").addEventListener("click", function() { goToSection("proveedores"); });
@@ -3400,6 +3437,12 @@ function renderProveedores() {
   var montoMax = montoMaxRaw === "" ? Infinity : parseFloat(montoMaxRaw);
   var estado = document.getElementById("prov-estado").value;
   var etiqueta = document.getElementById("prov-etiqueta").value.toLowerCase().trim();
+  var val = function(id) { var el = document.getElementById(id); return el ? el.value : ""; };
+  var fMedio  = val("prov-medio");
+  var fCanal  = val("prov-canal");
+  var fComp   = val("prov-completitud");
+  var fActivo = val("prov-activo") || "activos";
+  renderProximosPagos();
   var filtrosFactura = {
     sucursal: document.getElementById("prov-sucursal").value,
     desde: document.getElementById("prov-desde").value,
@@ -3510,14 +3553,28 @@ function renderProveedores() {
   var provFiltrados = allProveedores.filter(function(p) {
     var stats = getProvStats((p.variantes || []).concat(p.nombre || []), filtrosFactura);
     var tags = p.etiquetas || [];
+    var f = p.ficha || {};
     var matchSearch = !buscar || p.nombre.toLowerCase().includes(buscar) ||
       (p.variantes || []).some(function(v) { return v.toLowerCase().includes(buscar); }) ||
       tags.some(function(tag) { return tag.toLowerCase().includes(buscar); });
     var matchTag = !etiqueta || tags.some(function(tag) { return tag.toLowerCase().includes(etiqueta); });
     var matchStatus = !estado || (estado === "con" ? stats.count > 0 : stats.count === 0);
-    return matchSearch && matchTag && matchStatus && stats.total >= montoMin && stats.total <= montoMax;
+    var matchActivo = fActivo === "todos" ||
+      (fActivo === "inactivos" ? f.activo === false : f.activo !== false);
+    var matchMedio = !fMedio || !!(f.mediosPago && f.mediosPago[fMedio] === true);
+    var matchCanal = !fCanal || f.canalPedido === fCanal;
+    var comp = provCompletitud(f);
+    var matchComp = !fComp || (fComp === "completa" ? comp.completa : !comp.completa);
+    return matchSearch && matchTag && matchStatus && matchActivo && matchMedio && matchCanal && matchComp &&
+      stats.total >= montoMin && stats.total <= montoMax;
   });
-  provFiltrados.sort(function(a, b) { return a.nombre.localeCompare(b.nombre); });
+  provFiltrados.sort(function(a, b) {
+    var ca = provCompletitud(a.ficha).completa, cb = provCompletitud(b.ficha).completa;
+    if (ca !== cb) return ca ? 1 : -1;
+    var sa = getProvStats((a.variantes || []).concat(a.nombre || []), filtrosFactura).total;
+    var sb = getProvStats((b.variantes || []).concat(b.nombre || []), filtrosFactura).total;
+    return sb - sa || a.nombre.localeCompare(b.nombre);
+  });
 
   if (!provFiltrados.length) {
     lista.innerHTML = '<div class="empty-state">' +
@@ -3539,10 +3596,13 @@ function renderProveedores() {
     }).join("");
     card.innerHTML =
       '<div class="prov-card-header">' +
-        '<div class="prov-card-nombre">' + esc(p.nombre) + '</div>' +
+        '<div class="prov-card-nombre" data-id="' + p._id + '" title="Ver vista 360">' + esc(p.nombre) + ' <span class="prov-360-hint">360°</span></div>' +
         '<div class="prov-card-acciones">' +
+          '<button class="prov-btn-ficha" data-id="' + p._id + '">✎ Ficha</button>' +
           '<button class="prov-btn-edit" data-id="' + p._id + '">✎ Renombrar</button>' +
-          '<button class="prov-btn-del" data-id="' + p._id + '" title="Eliminar proveedor">✕</button>' +
+          (p.ficha && p.ficha.activo === false
+            ? '<button class="prov-btn-reactivar" data-id="' + p._id + '">Reactivar</button>'
+            : '<button class="prov-btn-del" data-id="' + p._id + '" title="Dar de baja">✕</button>') +
         '</div>' +
       '</div>' +
       '<div class="prov-card-stats">' +
@@ -3554,10 +3614,14 @@ function renderProveedores() {
         (p.etiquetas || []).map(function(tag) { return '<span class="prov-tag">' + esc(tag) + '</span>'; }).join("") +
         '<button class="prov-btn-tags" data-id="' + p._id + '">Etiquetas</button>' +
       '</div>' +
+      provFichaBadgesHtml(p) +
       '<div class="prov-card-variantes">' + variasHtml + '</div>';
     lista.appendChild(card);
   });
 
+  lista.querySelectorAll(".prov-btn-ficha").forEach(function(btn) {
+    btn.addEventListener("click", function() { abrirModalFicha(btn.getAttribute("data-id")); });
+  });
   lista.querySelectorAll(".prov-btn-edit").forEach(function(btn) {
     btn.addEventListener("click", function() { abrirModalRenombrar(btn.getAttribute("data-id")); });
   });
@@ -3571,13 +3635,33 @@ function renderProveedores() {
       firebase.database().ref("config/proveedores/" + proveedor._id + "/etiquetas").set(tags);
     });
   });
+  lista.querySelectorAll(".prov-card-nombre").forEach(function(el) {
+    el.addEventListener("click", function() { abrirModalVista360(el.getAttribute("data-id")); });
+  });
+  lista.querySelectorAll(".prov-btn-reactivar").forEach(function(btn) {
+    btn.addEventListener("click", function() {
+      var id = btn.getAttribute("data-id");
+      var p = allProveedores.find(function(x) { return x._id === id; });
+      if (!p) return;
+      pedirClaveAdmin().then(function(ok) {
+        if (!ok) return;
+        firebase.database().ref("config/proveedores/" + id).update({ "ficha/activo": true });
+        if (window.VVCore) VVCore.audit("proveedor.reactivar", p.nombre);
+      });
+    });
+  });
   lista.querySelectorAll(".prov-btn-del").forEach(function(btn) {
     btn.addEventListener("click", function() {
-      var p = allProveedores.find(function(x) { return x._id === btn.getAttribute("data-id"); });
+      var id = btn.getAttribute("data-id");
+      var p = allProveedores.find(function(x) { return x._id === id; });
       if (!p) return;
-      UI.confirm('¿Eliminar "' + p.nombre + '"? Sus variantes quedarán sin clasificar.', { danger: true }).then(function(ok) {
+      UI.confirm('¿Dar de baja "' + p.nombre + '"? Se conservan sus variantes e historial.', { danger: true }).then(function(ok) {
         if (!ok) return;
-        firebase.database().ref("config/proveedores/" + p._id).remove();
+        pedirClaveAdmin().then(function(auth) {
+          if (!auth) return;
+          firebase.database().ref("config/proveedores/" + id).update({ "ficha/activo": false });
+          if (window.VVCore) VVCore.audit("proveedor.desactivar", p.nombre);
+        });
       });
     });
   });
@@ -3684,6 +3768,400 @@ function abrirModalRenombrar(provId) {
   }, 100);
 }
 
+var PROV_FICHA_MEDIOS = ["efectivo", "transferencia", "cheque"];
+var PROV_FICHA_MEDIOS_LABEL = { efectivo: "Efectivo", transferencia: "Transferencia", cheque: "Cheque" };
+var PROV_FICHA_CANALES = ["whatsapp", "excel", "ecommerce", "otro"];
+var PROV_FICHA_CANALES_LABEL = { whatsapp: "WhatsApp", excel: "Excel", ecommerce: "E-commerce", otro: "Otro" };
+
+function provCompletitud(f) {
+  f = f || {};
+  var mp = f.mediosPago || {};
+  var tieneMedio = PROV_FICHA_MEDIOS.some(function(k) { return mp[k] === true; });
+  var diasOk = mp.cheque !== true ||
+    (f.diasCheque != null && f.diasCheque !== "" && isFinite(Number(f.diasCheque)) && Number(f.diasCheque) >= 0);
+  var destino = "";
+  if (f.canalPedido === "whatsapp") destino = String(f.pedidoWhatsapp || "").replace(/\D/g, "");
+  else if (f.canalPedido === "excel" || f.canalPedido === "ecommerce") destino = String(f.pedidoLink || "").trim();
+  else if (f.canalPedido === "otro") destino = String(f.pedidoNota || "").trim();
+  var checks = [
+    !!normalizarCuit(f.cuit),
+    !!String(f.telefono || "").trim(),
+    tieneMedio,
+    diasOk,
+    !!destino
+  ];
+  return { n: checks.filter(Boolean).length, completa: checks.every(Boolean) };
+}
+
+function provFichaDestinoHref(f) {
+  f = f || {};
+  var wa = String(f.pedidoWhatsapp || "").replace(/\D/g, "");
+  var link = String(f.pedidoLink || "").trim();
+  if (f.canalPedido === "whatsapp" && wa) return "https://wa.me/" + wa;
+  if (/^https?:\/\//i.test(link)) return link;
+  return "";
+}
+
+function provFacturasDe(p) {
+  var nombres = {};
+  nombres[String(p.nombre || "").toLowerCase()] = true;
+  (p.variantes || []).forEach(function(v) { nombres[String(v || "").toLowerCase()] = true; });
+  return (allFacturas || []).filter(function(f) {
+    if (p._id && f.proveedorId) return f.proveedorId === p._id;
+    return f.proveedor && nombres[String(f.proveedor).toLowerCase()];
+  });
+}
+
+function fechaMasDias(iso, dias) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ""))) return "";
+  var partes = iso.split("-").map(Number);
+  var d = new Date(partes[0], partes[1] - 1, partes[2] + (Number(dias) || 0));
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+
+function csvCell(v) {
+  return '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
+}
+
+function descargarCSV(nombre, header, filas) {
+  var csv = header.map(csvCell).join(",") + "\n" +
+    filas.map(function(fila) { return fila.map(csvCell).join(","); }).join("\n") + "\n";
+  var blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  var url  = URL.createObjectURL(blob);
+  var a    = document.createElement("a");
+  a.href = url; a.download = nombre; a.click();
+  URL.revokeObjectURL(url);
+}
+
+function parseCSV(texto) {
+  texto = String(texto || "").replace(/^\uFEFF/, "");
+  var filas = [], fila = [], cell = "", enComillas = false;
+  for (var i = 0; i < texto.length; i++) {
+    var c = texto[i];
+    if (enComillas) {
+      if (c === '"' && texto[i + 1] === '"') { cell += '"'; i++; }
+      else if (c === '"') enComillas = false;
+      else cell += c;
+    } else if (c === '"') enComillas = true;
+    else if (c === ",") { fila.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && texto[i + 1] === "\n") i++;
+      fila.push(cell); filas.push(fila); fila = []; cell = "";
+    } else cell += c;
+  }
+  if (cell !== "" || fila.length) { fila.push(cell); filas.push(fila); }
+  return filas;
+}
+
+function normalizarCuit(v) {
+  var s = String(v == null ? "" : v).trim();
+  var d = s.replace(/\D/g, "");
+  return d.length === 11 ? d.slice(0, 2) + "-" + d.slice(2, 10) + "-" + d.slice(10) : s;
+}
+
+function normalizarTelefono(v) {
+  var s = String(v == null ? "" : v).trim();
+  if (!s) return "";
+  var compact = s.replace(/[\s\-().]/g, "");
+  var d = s.replace(/\D/g, "");
+  if (/^00\d{8,15}$/.test(d)) return "+" + d.slice(2);
+  if (/^54\d{10}$/.test(d)) return "+" + d;
+  if (/^0\d{9,10}$/.test(d)) return "+54" + d.slice(1);
+  if (/^\d{10}$/.test(d)) return "+54" + d;
+  if (/^\+\d{8,15}$/.test(compact)) return "+" + d;
+  return s;
+}
+
+function provFichaBadgesHtml(p) {
+  var f = p.ficha || {};
+  var mp = f.mediosPago || {};
+  var badges = [];
+  var medios = PROV_FICHA_MEDIOS.filter(function(k) { return mp[k] === true; }).map(function(k) { return PROV_FICHA_MEDIOS_LABEL[k]; });
+  if (medios.length) {
+    var texto = medios.join(", ");
+    if (mp.cheque === true && f.diasCheque != null && f.diasCheque !== "" && isFinite(Number(f.diasCheque))) {
+      texto += " · " + Number(f.diasCheque) + " días";
+    }
+    badges.push('<span class="prov-tag" title="Medios de pago">' + esc(texto) + '</span>');
+  }
+  var cuit = normalizarCuit(f.cuit);
+  if (cuit) badges.push('<span class="prov-tag" title="CUIT">' + esc(cuit) + '</span>');
+  var tel = String(f.telefono || "").trim();
+  if (tel) badges.push('<span class="prov-tag" title="Teléfono">' + esc(tel) + '</span>');
+  if (f.canalPedido) {
+    var canal = PROV_FICHA_CANALES_LABEL[f.canalPedido] || f.canalPedido;
+    var wa = String(f.pedidoWhatsapp || "").replace(/\D/g, "");
+    var link = String(f.pedidoLink || "").trim();
+    var nota = String(f.pedidoNota || "").trim();
+    var destino;
+    if (f.canalPedido === "whatsapp" && wa) {
+      destino = '<a href="https://wa.me/' + esc(wa) + '" target="_blank" rel="noopener">' + esc(canal) + ' ↗</a>';
+    } else if (/^https?:\/\//i.test(link)) {
+      destino = '<a href="' + esc(link) + '" target="_blank" rel="noopener">' + esc(canal) + ' ↗</a>';
+    } else if (nota) {
+      destino = esc(canal + ": " + nota);
+    } else {
+      destino = esc(canal);
+    }
+    badges.push('<span class="prov-tag" title="Canal de pedido">' + destino + '</span>');
+  }
+  if (f.activo === false) badges.push('<span class="prov-tag">Inactivo</span>');
+  var comp = provCompletitud(f);
+  badges.push('<span class="prov-tag" title="Completitud de la ficha">' + comp.n + '/5</span>');
+  if (!comp.completa) badges.push('<span class="prov-tag">Ficha incompleta</span>');
+  return '<div class="prov-card-tags">' + badges.join("") + '</div>';
+}
+
+function abrirModalFicha(provId) {
+  var p = allProveedores.find(function(x) { return x._id === provId; });
+  if (!p) return;
+  var f = p.ficha || {};
+  var mp = f.mediosPago || {};
+  var checked = function(k) { return mp[k] === true ? " checked" : ""; };
+  var dias = f.diasCheque != null ? f.diasCheque : "";
+  var canal = PROV_FICHA_CANALES.indexOf(f.canalPedido) >= 0 ? f.canalPedido : "whatsapp";
+  var campo = function(key, label, type, placeholder) {
+    return '<div class="fact-field" id="ficha-campo-' + key + '">' +
+      '<label for="ficha-' + key + '">' + label + '</label>' +
+      '<input type="' + type + '" id="ficha-' + key + '" value="' + esc(f[key] == null ? "" : f[key]) + '" placeholder="' + esc(placeholder || "—") + '">' +
+    '</div>';
+  };
+  abrirProvModal("Ficha · " + p.nombre,
+    '<p class="prov-modal-desc">Datos de ficha. Los campos vacíos se muestran como "—".</p>' +
+    '<div class="fact-form-grid">' +
+      '<div class="fact-field"><label>Medios de pago</label>' +
+        '<label class="prov-radio-row"><input type="checkbox" id="ficha-efectivo"' + checked("efectivo") + '> Efectivo</label>' +
+        '<label class="prov-radio-row"><input type="checkbox" id="ficha-transferencia"' + checked("transferencia") + '> Transferencia</label>' +
+        '<label class="prov-radio-row"><input type="checkbox" id="ficha-cheque"' + checked("cheque") + '> Cheque</label>' +
+      '</div>' +
+      '<div class="fact-field" id="ficha-dias-wrap"' + (mp.cheque === true ? "" : ' style="display:none"') + '>' +
+        '<label for="ficha-diasCheque">Días cheque</label>' +
+        '<input type="number" min="0" step="1" id="ficha-diasCheque" value="' + esc(dias) + '" placeholder="—">' +
+      '</div>' +
+      campo("cuit", "CUIT", "text", "30-12345678-9") +
+      campo("telefono", "Teléfono", "text", "+54 9 11 5555-1234") +
+      '<div class="fact-field">' +
+        '<label for="ficha-canalPedido">Canal de pedido</label>' +
+        '<div class="select-wrap-dark"><select id="ficha-canalPedido">' +
+          PROV_FICHA_CANALES.map(function(c) {
+            return '<option value="' + c + '"' + (c === canal ? " selected" : "") + '>' + esc(PROV_FICHA_CANALES_LABEL[c]) + '</option>';
+          }).join("") +
+        '</select></div>' +
+      '</div>' +
+      campo("pedidoWhatsapp", "WhatsApp (solo dígitos)", "text", "5491155551234") +
+      campo("pedidoLink", "Link de pedido", "url", "https://...") +
+      campo("pedidoNota", "Nota del pedido", "text", "—") +
+      campo("notas", "Notas", "text", "—") +
+      '<div class="fact-field"><label>Estado</label>' +
+        '<label class="prov-radio-row"><input type="checkbox" id="ficha-activo"' + (f.activo === false ? "" : " checked") + '> Activo</label>' +
+      '</div>' +
+    '</div>',
+    function() {
+      var medios = {};
+      PROV_FICHA_MEDIOS.forEach(function(k) { medios[k] = document.getElementById("ficha-" + k).checked; });
+      var ficha = {
+        mediosPago: medios,
+        cuit: normalizarCuit(document.getElementById("ficha-cuit").value),
+        telefono: normalizarTelefono(document.getElementById("ficha-telefono").value),
+        canalPedido: document.getElementById("ficha-canalPedido").value,
+        pedidoWhatsapp: String(document.getElementById("ficha-pedidoWhatsapp").value || "").replace(/\D/g, "").replace(/^00/, ""),
+        pedidoLink: String(document.getElementById("ficha-pedidoLink").value || "").trim(),
+        pedidoNota: String(document.getElementById("ficha-pedidoNota").value || "").trim(),
+        activo: document.getElementById("ficha-activo").checked,
+        notas: String(document.getElementById("ficha-notas").value || "").trim(),
+        actualizadoEn: Date.now()
+      };
+      if (medios.cheque) {
+        var n = parseInt(document.getElementById("ficha-diasCheque").value, 10);
+        ficha.diasCheque = isNaN(n) || n < 0 ? 0 : n;
+      } else {
+        ficha.diasCheque = null;
+      }
+      pedirClaveAdmin().then(function(ok) {
+        if (!ok) return;
+        firebase.database().ref("config/proveedores/" + provId).update({ ficha: ficha });
+        if (window.VVCore) VVCore.audit("proveedor.ficha", provId);
+      });
+    }
+  );
+  var chkCheque = document.getElementById("ficha-cheque");
+  var diasWrap  = document.getElementById("ficha-dias-wrap");
+  var diasInput = document.getElementById("ficha-diasCheque");
+  function syncCheque() {
+    diasWrap.style.display = chkCheque.checked ? "" : "none";
+    diasInput.disabled = !chkCheque.checked;
+    if (!chkCheque.checked) diasInput.value = "";
+  }
+  chkCheque.addEventListener("change", syncCheque);
+  syncCheque();
+  var selCanal = document.getElementById("ficha-canalPedido");
+  function syncCanal() {
+    var vis = { whatsapp: "pedidoWhatsapp", excel: "pedidoLink", ecommerce: "pedidoLink", otro: "pedidoNota" }[selCanal.value];
+    ["pedidoWhatsapp", "pedidoLink", "pedidoNota"].forEach(function(k) {
+      document.getElementById("ficha-campo-" + k).style.display = k === vis ? "" : "none";
+    });
+  }
+  selCanal.addEventListener("change", syncCanal);
+  syncCanal();
+}
+
+function renderProximosPagos() {
+  var el = document.getElementById("prov-pagos-lista");
+  if (!el) return;
+  var hoy = today();
+  var limite = fechaMasDias(hoy, 30);
+  var filas = (allFacturas || []).filter(function(f) {
+    if (f.medioPago !== "cheque" || !f.fecha) return false;
+    var d = Number(f.diasCheque);
+    if (!isFinite(d) || d < 0) return false;
+    var vence = fechaMasDias(f.fecha, d);
+    return vence && vence <= limite;
+  }).map(function(f) {
+    return { f: f, vence: fechaMasDias(f.fecha, Number(f.diasCheque)) };
+  }).sort(function(a, b) { return a.vence.localeCompare(b.vence); });
+  if (!filas.length) { el.innerHTML = '<div class="prov-modal-desc">—</div>'; return; }
+  el.innerHTML = filas.slice(0, 30).map(function(item) {
+    var f = item.f, vence = item.vence;
+    var tag = vence < hoy ? "Vencida" : (vence === hoy ? "Vence hoy" : "Próxima");
+    return '<div class="prov-pago-row"><span>' + esc(f.proveedor || "—") + '</span>' +
+      '<span>' + esc(fechaDDMMAAAA(f.fecha)) + ' + ' + Number(f.diasCheque) + 'd → <strong>' + esc(fechaDDMMAAAA(vence)) + '</strong></span>' +
+      '<span>' + fmtFull(f.monto) + '</span><span class="prov-tag">' + tag + '</span></div>';
+  }).join("");
+}
+
+function exportarProveedoresCSV() {
+  var header = ["nombre", "variantes", "etiquetas", "cuit", "telefono", "mediosPago",
+    "diasCheque", "canalPedido", "pedidoWhatsapp", "pedidoLink", "pedidoNota", "activo", "notas"];
+  var filas = allProveedores.slice().sort(function(a, b) { return a.nombre.localeCompare(b.nombre); }).map(function(p) {
+    var f = p.ficha || {}, mp = f.mediosPago || {};
+    return [p.nombre, (p.variantes || []).join("|"), (p.etiquetas || []).join("|"),
+      normalizarCuit(f.cuit), f.telefono || "",
+      PROV_FICHA_MEDIOS.filter(function(k) { return mp[k] === true; }).join("|"),
+      mp.cheque === true && f.diasCheque != null ? f.diasCheque : "",
+      f.canalPedido || "", f.pedidoWhatsapp || "", f.pedidoLink || "", f.pedidoNota || "",
+      f.activo === false ? "false" : "true", f.notas || ""];
+  });
+  descargarCSV("proveedores-ficha.csv", header, filas);
+}
+
+function importarProveedoresCSV(texto) {
+  var filas = parseCSV(texto);
+  if (filas.length < 2) { alert("El CSV no tiene filas para importar."); return; }
+  var header = filas[0].map(function(h) { return String(h || "").trim().toLowerCase(); });
+  var idx = function(name) { return header.indexOf(name); };
+  var cols = {
+    key: idx("nombre_o_variante"), cuit: idx("cuit"), telefono: idx("telefono"),
+    medios: idx("mediospago"), dias: idx("diascheque"), canal: idx("canalpedido"),
+    wa: idx("pedidowhatsapp"), link: idx("pedidolink"), nota: idx("pedidonota"), notas: idx("notas")
+  };
+  if (cols.key < 0) { alert("Falta la columna nombre_o_variante."); return; }
+  var lookup = buildProvLookup();
+  var matched = [], unmatched = [], payload = {};
+  for (var i = 1; i < filas.length; i++) {
+    var row = filas[i];
+    var key = String(row[cols.key] || "").trim();
+    if (!key) continue;
+    var id = lookup[key.toLowerCase()];
+    var p = id ? allProveedores.find(function(x) { return x._id === id; }) : null;
+    if (!p) { unmatched.push(key); continue; }
+    var get = function(c) { return c >= 0 ? String(row[c] || "").trim() : ""; };
+    var medioRaw = get(cols.medios).toLowerCase().split(/[|,;]/).map(function(s) { return s.trim(); });
+    var medios = {};
+    PROV_FICHA_MEDIOS.forEach(function(k) { medios[k] = medioRaw.indexOf(k) >= 0; });
+    var canal = get(cols.canal).toLowerCase();
+    if (PROV_FICHA_CANALES.indexOf(canal) < 0) canal = "";
+    var base = "config/proveedores/" + id + "/ficha/";
+    if (cols.cuit >= 0) payload[base + "cuit"] = normalizarCuit(get(cols.cuit));
+    if (cols.telefono >= 0) payload[base + "telefono"] = normalizarTelefono(get(cols.telefono));
+    payload[base + "mediosPago"] = medios;
+    if (medios.cheque) {
+      var n = parseInt(get(cols.dias), 10);
+      payload[base + "diasCheque"] = isNaN(n) || n < 0 ? 0 : n;
+    } else {
+      payload[base + "diasCheque"] = null;
+    }
+    if (cols.canal >= 0) payload[base + "canalPedido"] = canal;
+    if (cols.wa >= 0) payload[base + "pedidoWhatsapp"] = get(cols.wa).replace(/\D/g, "").replace(/^00/, "");
+    if (cols.link >= 0) payload[base + "pedidoLink"] = get(cols.link);
+    if (cols.nota >= 0) payload[base + "pedidoNota"] = get(cols.nota);
+    if (cols.notas >= 0) payload[base + "notas"] = get(cols.notas);
+    payload[base + "actualizadoEn"] = Date.now();
+    matched.push(key + " → " + p.nombre);
+  }
+  if (!matched.length) { alert("Ninguna fila coincide con un proveedor existente."); return; }
+  var html = '<p class="prov-modal-desc">Se actualizarán ' + matched.length + ' proveedores. ' +
+    unmatched.length + ' filas sin coincidencia se ignorarán.</p>' +
+    '<div class="fact-field"><label>Coincidencias (' + matched.length + ')</label>' +
+      '<div style="max-height:180px;overflow:auto;font-size:.75rem;color:var(--muted2)">' +
+        matched.map(function(m) { return '<div>' + esc(m) + '</div>'; }).join("") + '</div></div>' +
+    (unmatched.length ? '<div class="fact-field"><label>Sin coincidencia (' + unmatched.length + ')</label>' +
+      '<div style="max-height:120px;overflow:auto;font-size:.75rem;color:var(--muted2)">' +
+        unmatched.map(function(u) { return '<div>' + esc(u) + '</div>'; }).join("") + '</div></div>' : '');
+  abrirProvModal("Importar CSV · vista previa", html, function() {
+    UI.confirm("¿Aplicar la ficha a " + matched.length + " proveedores?").then(function(ok) {
+      if (!ok) return;
+      pedirClaveAdmin().then(function(auth) {
+        if (!auth) return;
+        firebase.database().ref().update(payload);
+        if (window.VVCore) VVCore.audit("proveedor.ficha.importar", matched.length + " proveedores");
+        document.getElementById("prov-modal").classList.add("hidden");
+        UI.toast("Fichas importadas.", "ok");
+      });
+    });
+    return false;
+  });
+}
+
+function abrirModalVista360(provId) {
+  var p = allProveedores.find(function(x) { return x._id === provId; });
+  if (!p) return;
+  var f = p.ficha || {}, mp = f.mediosPago || {};
+  var stats = getProvStats((p.variantes || []).concat(p.nombre || []));
+  var href = provFichaDestinoHref(f);
+  var canal = PROV_FICHA_CANALES_LABEL[f.canalPedido] || "—";
+  var medios = PROV_FICHA_MEDIOS.filter(function(k) { return mp[k] === true; }).map(function(k) {
+    return PROV_FICHA_MEDIOS_LABEL[k];
+  }).join(", ") || "—";
+  var destinoVal = String(f.pedidoWhatsapp || f.pedidoLink || f.pedidoNota || "").trim();
+  var destinoHtml = href
+    ? '<a href="' + esc(href) + '" target="_blank" rel="noopener">' + esc(destinoVal || canal) + ' ↗</a>'
+    : (destinoVal ? esc(destinoVal) : "—");
+  var actualizado = isFinite(Number(f.actualizadoEn)) && f.actualizadoEn
+    ? new Date(Number(f.actualizadoEn)).toLocaleString("es-AR") : "—";
+  var facs = provFacturasDe(p).slice().sort(function(a, b) { return String(b.fecha || "").localeCompare(String(a.fecha || "")); }).slice(0, 5);
+  var facsHtml = facs.length ? facs.map(function(ff) {
+    return '<div class="prov-pago-row"><span>' + esc(fechaDDMMAAAA(ff.fecha)) + '</span>' +
+      '<span>' + esc(ff.proveedor || "—") + '</span><span>' + fmtFull(ff.monto) + '</span></div>';
+  }).join("") : "—";
+  var nombreLower = String(p.nombre || "").toLowerCase();
+  var deudas = (allDeudas || []).filter(function(d) {
+    return d.categoria === "proveedores" && String(d.descripcion || "").toLowerCase().indexOf(nombreLower) >= 0;
+  });
+  var deudasHtml = deudas.length ? deudas.map(function(d) {
+    return '<div class="prov-pago-row"><span>' + esc(fechaDDMMAAAA(d.fecha)) + '</span>' +
+      '<span>' + esc(d.descripcion || CATS_DEUDA.proveedores) + '</span><span>' + fmtFull(d.montoActual) + '</span></div>';
+  }).join("") : "—";
+
+  abrirProvModal("360° · " + p.nombre,
+    '<p class="prov-modal-desc">Ficha completa del proveedor</p>' +
+    '<div class="fact-form-grid">' +
+      '<div class="fact-field"><label>Medios de pago</label><div>' + esc(medios) +
+        (mp.cheque === true && f.diasCheque != null ? ' · ' + esc(f.diasCheque) + ' días' : '') + '</div></div>' +
+      '<div class="fact-field"><label>CUIT</label><div>' + (normalizarCuit(f.cuit) ? esc(normalizarCuit(f.cuit)) : "—") + '</div></div>' +
+      '<div class="fact-field"><label>Teléfono</label><div>' + (f.telefono ? esc(f.telefono) : "—") + '</div></div>' +
+      '<div class="fact-field"><label>Canal de pedido</label><div>' + esc(canal) + '</div></div>' +
+      '<div class="fact-field"><label>Destino de pedido</label><div>' + destinoHtml + '</div></div>' +
+      '<div class="fact-field"><label>Estado</label><div>' + (f.activo === false ? "Inactivo" : "Activo") + '</div></div>' +
+      '<div class="fact-field"><label>Notas</label><div>' + (f.notas ? esc(f.notas) : "—") + '</div></div>' +
+      '<div class="fact-field"><label>Actualizado</label><div>' + esc(actualizado) + '</div></div>' +
+    '</div>' +
+    '<p class="prov-modal-desc">Facturas del período: ' + stats.count + ' · ' + fmtFull(stats.total) + '</p>' +
+    '<p class="prov-modal-desc">Últimas 5 facturas</p>' + facsHtml +
+    '<p class="prov-modal-desc">Deudas asociadas</p>' + deudasHtml,
+    function() {}
+  );
+}
+
 function crearProveedorDesdeRaw(rawName) {
   firebase.database().ref("config/proveedores").push({ nombre: rawName, variantes: [rawName] });
 }
@@ -3707,8 +4185,21 @@ function initProveedores() {
   ["prov-monto-min", "prov-monto-max", "prov-etiqueta", "prov-desde", "prov-hasta"].forEach(function(id) {
     document.getElementById(id).addEventListener("input", renderProveedores);
   });
-  document.getElementById("prov-estado").addEventListener("change", renderProveedores);
-  document.getElementById("prov-sucursal").addEventListener("change", renderProveedores);
+  ["prov-estado", "prov-sucursal", "prov-medio", "prov-canal", "prov-completitud", "prov-activo"].forEach(function(id) {
+    document.getElementById(id).addEventListener("change", renderProveedores);
+  });
+  document.getElementById("btn-prov-export").addEventListener("click", exportarProveedoresCSV);
+  document.getElementById("btn-prov-import").addEventListener("click", function() {
+    document.getElementById("prov-csv-file").click();
+  });
+  document.getElementById("prov-csv-file").addEventListener("change", function(e) {
+    var file = e.target.files && e.target.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function() { importarProveedoresCSV(String(reader.result || "")); };
+    reader.readAsText(file, "UTF-8");
+    e.target.value = "";
+  });
 }
 
 // ===================== INIT =====================

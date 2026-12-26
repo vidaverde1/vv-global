@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Verde Tokio — Dashboard</title>
   <link rel="stylesheet" href="styles/ui.css?v=20261207-2">
-  <link rel="stylesheet" href="styles/dashboard.css?v=20261202-1">
+  <link rel="stylesheet" href="styles/dashboard.css?v=20261226-1">
   <link rel="manifest" href="manifest-dashboard.json">
   <meta name="theme-color" content="#0a0a0a">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -358,6 +358,21 @@
               <span class="fact-prefix">$</span>
               <input type="number" id="fact-monto" min="0" step="1" placeholder="0">
             </div>
+          </div>
+          <div class="fact-field">
+            <label>Medio de pago (opcional)</label>
+            <div class="select-wrap-dark">
+              <select id="fact-medioPago">
+                <option value="">— Según ficha / vacío —</option>
+                <option value="efectivo">Efectivo</option>
+                <option value="transferencia">Transferencia</option>
+                <option value="cheque">Cheque</option>
+              </select>
+            </div>
+          </div>
+          <div class="fact-field" id="fact-diasCheque-wrap" style="display:none">
+            <label>Días de cheque</label>
+            <input type="number" id="fact-diasCheque" min="0" step="1" placeholder="—">
           </div>
         </div>
         <button class="btn-guardar-fact" id="btn-guardar-fact">+ Cargar Factura</button>
@@ -768,7 +783,12 @@
     <section class="section" id="section-proveedores">
       <div class="section-top-row">
         <div class="section-desc">Base de proveedores unificada, extraída de las facturas cargadas</div>
-        <input type="text" id="prov-buscar" placeholder="Buscar proveedor..." class="fact-filtro-input">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <input type="text" id="prov-buscar" placeholder="Buscar proveedor..." class="fact-filtro-input">
+          <button class="btn-outline" id="btn-prov-export">⬇ Exportar CSV</button>
+          <button class="btn-outline" id="btn-prov-import">⬆ Importar CSV</button>
+          <input type="file" id="prov-csv-file" accept=".csv,text/csv" style="display:none">
+        </div>
       </div>
       <div class="prov-kpi-grid" id="prov-kpis"></div>
       <div class="fact-filtros prov-filtros">
@@ -779,8 +799,13 @@
         <select id="prov-sucursal" class="fact-filtro-select"><option value="">Todas las sucursales</option><option value="NAZCA">NAZCA</option><option value="OLAZABAL">OLAZABAL</option><option value="CUENCA">CUENCA</option><option value="BEIRO">BEIRO</option><option value="GOYENA">GOYENA</option></select>
         <input type="date" id="prov-desde" class="fact-filtro-input" lang="es-AR" aria-label="Fecha desde">
         <input type="date" id="prov-hasta" class="fact-filtro-input" lang="es-AR" aria-label="Fecha hasta">
+        <select id="prov-medio" class="fact-filtro-select"><option value="">Todos los medios de pago</option><option value="efectivo">Efectivo</option><option value="transferencia">Transferencia</option><option value="cheque">Cheque</option></select>
+        <select id="prov-canal" class="fact-filtro-select"><option value="">Todos los canales</option><option value="whatsapp">WhatsApp</option><option value="excel">Excel</option><option value="ecommerce">E-commerce</option><option value="otro">Otro</option></select>
+        <select id="prov-completitud" class="fact-filtro-select"><option value="">Toda la ficha</option><option value="completa">Ficha completa</option><option value="incompleta">Ficha incompleta</option></select>
+        <select id="prov-activo" class="fact-filtro-select"><option value="activos" selected>Activos</option><option value="inactivos">Inactivos</option><option value="todos">Todos</option></select>
       </div>
       <div class="chart-card"><div class="chart-subtitle">Proveedores por volumen facturado</div><canvas id="chart-prov-top"></canvas></div>
+      <div class="chart-card" id="prov-pagos-card"><div class="chart-subtitle">Próximos pagos estimados (cheques, 30 días)</div><div id="prov-pagos-lista" style="padding:0 14px 14px"></div></div>
 
       <div id="prov-sugerencias-wrap" style="display:none">
         <div class="block-title">Sugerencias de unificación</div>
@@ -816,7 +841,7 @@
   <script src="js/core.js?v=20261207-1"></script>
   <script src="js/ui.js?v=20261203-1"></script>
   <script src="js/fecha-input.js?v=20261202-1"></script>
-  <script src="js/dashboard.js?v=20261207-1"></script>
+  <script src="js/dashboard.js?v=20261226-1"></script>
   <script>
     UI.registerSW("./js/sw.js");
   </script>

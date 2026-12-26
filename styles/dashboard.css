@@ -1529,6 +1529,7 @@ body.sidebar-collapsed .main-content {
   z-index: 9998;
 }
 .admin-modal-overlay.hidden { display: none; }
+#admin-modal { z-index: 10000; }
 .admin-modal-overlay .db-login-card { animation: modal-in .2s ease; }
 
 @keyframes modal-in {
@@ -1896,6 +1897,14 @@ body.sidebar-collapsed .main-content {
   transition: color .15s, border-color .15s;
 }
 .prov-btn-edit:hover { color: var(--text); border-color: var(--muted); }
+.prov-btn-ficha { font-size: .7rem; padding: 3px 9px; background: var(--bg3); border: 1px solid var(--border2); border-radius: 5px; color: var(--muted2); cursor: pointer; font-family: inherit; transition: color .15s, border-color .15s; }
+.prov-btn-ficha:hover { color: var(--text); border-color: var(--muted); }
+.prov-tag a { color: inherit; text-decoration: underline; }
+.prov-btn-reactivar { font-size: .7rem; padding: 3px 9px; background: var(--green-dim); border: 1px solid var(--green); border-radius: 5px; color: var(--green); cursor: pointer; font-family: inherit; }
+.prov-360-hint { font-size: .65rem; font-weight: 400; color: var(--muted); }
+.prov-card-nombre { cursor: pointer; }
+.prov-card-nombre:hover { color: var(--green); }
+.prov-pago-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 7px 2px; border-bottom: 1px solid var(--border2); font-size: .76rem; color: var(--muted2); }
 .prov-btn-del {
   font-size: .7rem;
   padding: 3px 7px;

@@ -23,6 +23,7 @@
     "facturas": {
       ".read": "auth != null",
       ".write": "auth != null",
+      ".indexOn": ["proveedorId", "medioPago"],
       "$facturaId": {
         ".validate": "newData.hasChildren(['sucursal', 'proveedor', 'fecha', 'monto', 'timestamp'])"
       }
@@ -53,7 +54,8 @@
       },
       "proveedores": {
         ".read": "auth != null",
-        ".write": "auth != null"
+        ".write": "auth != null",
+        ".indexOn": ["ficha/activo", "ficha/canalPedido", "ficha/mediosPago/cheque", "ficha/actualizadoEn"]
       }
     },
     "$other": {

@@ -86,6 +86,8 @@ config/
     dashboard:  "clave-admin"
 ```
 
+`config/proveedores/{pushId}/ficha` guarda los datos del proveedor (mediosPago como mapa de booleanos, diasCheque, cuit, telefono, canalPedido y destino, activo, notas, actualizadoEn); las facturas nuevas pueden sumar `proveedorId`, `medioPago` y `diasCheque`. Ver `docs/esquema-datos.md`.
+
 ---
 
 ## ⚙️ Setup
