@@ -1541,10 +1541,19 @@ function guardarFactura() {
       var dias = parseInt(document.getElementById("fact-diasCheque").value, 10);
       if (!isNaN(dias) && dias >= 0) extra.diasCheque = dias;
     }
-    firebase.database().ref("facturas").push(Object.assign({
+    var writes = [Promise.resolve(firebase.database().ref("facturas").push(Object.assign({
       sucursal: suc, proveedor: prov, numero: numero,
       fecha: fecha, monto: monto, timestamp: Date.now()
-    }, extra))
+    }, extra)))];
+    if (medio && provId) {
+      var fichaUpdate = {
+        ["ficha/mediosPago/" + medio]: true,
+        "ficha/actualizadoEn": Date.now()
+      };
+      if (extra.diasCheque !== undefined) fichaUpdate["ficha/diasCheque"] = extra.diasCheque;
+      writes.push(Promise.resolve(firebase.database().ref("config/proveedores/" + provId).update(fichaUpdate)));
+    }
+    Promise.all(writes)
     .then(function() {
       if (window.VVCore) VVCore.audit("factura.crear", suc + " · " + prov + " · " + fmtFull(monto));
       UI.toast("Factura guardada.", "ok");
@@ -1593,18 +1602,32 @@ function initFacturas() {
   document.getElementById("fact-fecha").value = today();
   var selMedio  = document.getElementById("fact-medioPago");
   var diasInput = document.getElementById("fact-diasCheque");
+  var medioManual = false;
   function cargarFichaFactura() {
+    medioManual = false;
     var prov = document.getElementById("fact-proveedor").value.trim().toLowerCase();
     var pid = buildProvLookup()[prov];
     var p = pid ? allProveedores.find(function(x) { return x._id === pid; }) : null;
     var mp = p && p.ficha && p.ficha.mediosPago ? p.ficha.mediosPago : {};
     var activos = PROV_FICHA_MEDIOS.filter(function(k) { return mp[k] === true; });
-    selMedio.value = activos.length === 1 ? activos[0] : "";
+    var elegido = "";
+    if (activos.length === 1) elegido = activos[0];
+    else if (activos.length > 1) {
+      var reciente = (allFacturas || []).filter(function(f) {
+        return activos.indexOf(f.medioPago) >= 0 &&
+          (f.proveedorId === pid || String(f.proveedor || "").toLowerCase() === prov);
+      }).sort(function(a, b) { return String(b.fecha || "").localeCompare(String(a.fecha || "")); })[0];
+      elegido = reciente ? reciente.medioPago : activos[0];
+    }
+    selMedio.value = elegido;
     diasInput.value = mp.cheque === true && p.ficha.diasCheque != null ? p.ficha.diasCheque : "";
     syncFactMedio();
   }
   document.getElementById("fact-proveedor").addEventListener("change", cargarFichaFactura);
-  selMedio.addEventListener("change", syncFactMedio);
+  document.getElementById("fact-proveedor").addEventListener("input", function() {
+    if (!medioManual && buildProvLookup()[this.value.trim().toLowerCase()]) cargarFichaFactura();
+  });
+  selMedio.addEventListener("change", function() { medioManual = true; syncFactMedio(); });
   syncFactMedio();
 
   document.getElementById("btn-guardar-fact").addEventListener("click", guardarFactura);
@@ -3322,6 +3345,7 @@ function initFirebase() {
     if (sectionActual === "proveedores") renderProveedores();
     if (sectionActual === "objetivos")   renderObjetivos();
     renderSemanal();
+    sincronizarMediosPagoDesdeFacturas();
   });
 }
 
@@ -3361,6 +3385,46 @@ function buildProvLookup() {
     });
   });
   return lookup;
+}
+
+var mediosPagoSyncEnCurso = false;
+function sincronizarMediosPagoDesdeFacturas() {
+  if (mediosPagoSyncEnCurso || !allFacturas || !allProveedores || !allFacturas.length || !allProveedores.length) return;
+  var lookup = buildProvLookup();
+  var porProv = {};
+  allFacturas.forEach(function(f) {
+    if (PROV_FICHA_MEDIOS.indexOf(f.medioPago) < 0) return;
+    var pid = f.proveedorId || (f.proveedor ? lookup[String(f.proveedor).toLowerCase()] : null);
+    if (!pid) return;
+    if (!porProv[pid]) porProv[pid] = { medios: {}, dias: null };
+    porProv[pid].medios[f.medioPago] = true;
+    if (f.medioPago === "cheque" && f.diasCheque != null &&
+        isFinite(Number(f.diasCheque)) && Number(f.diasCheque) >= 0) {
+      porProv[pid].dias = Number(f.diasCheque);
+    }
+  });
+  var updates = {};
+  allProveedores.forEach(function(p) {
+    var data = porProv[p._id];
+    if (!data) return;
+    var mp = (p.ficha && p.ficha.mediosPago) || {};
+    var cambios = {};
+    PROV_FICHA_MEDIOS.forEach(function(k) {
+      if (data.medios[k] && mp[k] !== true) cambios["ficha/mediosPago/" + k] = true;
+    });
+    if (!Object.keys(cambios).length) return;
+    cambios["ficha/actualizadoEn"] = Date.now();
+    if (data.dias != null && !(p.ficha && p.ficha.diasCheque != null && p.ficha.diasCheque !== "")) {
+      cambios["ficha/diasCheque"] = data.dias;
+    }
+    updates[p._id] = cambios;
+  });
+  if (!Object.keys(updates).length) return;
+  mediosPagoSyncEnCurso = true;
+  var ref = firebase.database().ref("config/proveedores");
+  Promise.all(Object.keys(updates).map(function(id) {
+    return Promise.resolve(ref.child(id).update(updates[id]));
+  })).catch(function() {}).finally(function() { mediosPagoSyncEnCurso = false; });
 }
 
 function getUniqueRawNames() {
@@ -3683,12 +3747,13 @@ function renderProveedores() {
 }
 
 // ----- Acciones sobre proveedores -----
-function abrirProvModal(titulo, html, onOk) {
+function abrirProvModal(titulo, html, onOk, wide) {
   var modal  = document.getElementById("prov-modal");
   var titulo_ = document.getElementById("prov-modal-titulo");
   var cuerpo = document.getElementById("prov-modal-cuerpo");
   titulo_.textContent = titulo;
   cuerpo.innerHTML    = html;
+  modal.querySelector(".prov-modal-card").classList.toggle("prov-modal-wide", !!wide);
   modal.classList.remove("hidden");
 
   var btnOk  = document.getElementById("prov-modal-ok");
@@ -3982,7 +4047,7 @@ function abrirModalFicha(provId) {
         firebase.database().ref("config/proveedores/" + provId).update({ ficha: ficha });
         if (window.VVCore) VVCore.audit("proveedor.ficha", provId);
       });
-    }
+    }, true
   );
   var chkCheque = document.getElementById("ficha-cheque");
   var diasWrap  = document.getElementById("ficha-dias-wrap");
@@ -3994,15 +4059,6 @@ function abrirModalFicha(provId) {
   }
   chkCheque.addEventListener("change", syncCheque);
   syncCheque();
-  var selCanal = document.getElementById("ficha-canalPedido");
-  function syncCanal() {
-    var vis = { whatsapp: "pedidoWhatsapp", excel: "pedidoLink", ecommerce: "pedidoLink", otro: "pedidoNota" }[selCanal.value];
-    ["pedidoWhatsapp", "pedidoLink", "pedidoNota"].forEach(function(k) {
-      document.getElementById("ficha-campo-" + k).style.display = k === vis ? "" : "none";
-    });
-  }
-  selCanal.addEventListener("change", syncCanal);
-  syncCanal();
 }
 
 function renderProximosPagos() {
@@ -4145,20 +4201,20 @@ function abrirModalVista360(provId) {
   abrirProvModal("360° · " + p.nombre,
     '<p class="prov-modal-desc">Ficha completa del proveedor</p>' +
     '<div class="fact-form-grid">' +
-      '<div class="fact-field"><label>Medios de pago</label><div>' + esc(medios) +
+      '<div class="fact-field"><label>Medios de pago</label><div class="prov-ficha-valor">' + esc(medios) +
         (mp.cheque === true && f.diasCheque != null ? ' · ' + esc(f.diasCheque) + ' días' : '') + '</div></div>' +
-      '<div class="fact-field"><label>CUIT</label><div>' + (normalizarCuit(f.cuit) ? esc(normalizarCuit(f.cuit)) : "—") + '</div></div>' +
-      '<div class="fact-field"><label>Teléfono</label><div>' + (f.telefono ? esc(f.telefono) : "—") + '</div></div>' +
-      '<div class="fact-field"><label>Canal de pedido</label><div>' + esc(canal) + '</div></div>' +
-      '<div class="fact-field"><label>Destino de pedido</label><div>' + destinoHtml + '</div></div>' +
-      '<div class="fact-field"><label>Estado</label><div>' + (f.activo === false ? "Inactivo" : "Activo") + '</div></div>' +
-      '<div class="fact-field"><label>Notas</label><div>' + (f.notas ? esc(f.notas) : "—") + '</div></div>' +
-      '<div class="fact-field"><label>Actualizado</label><div>' + esc(actualizado) + '</div></div>' +
+      '<div class="fact-field"><label>CUIT</label><div class="prov-ficha-valor">' + (normalizarCuit(f.cuit) ? esc(normalizarCuit(f.cuit)) : "—") + '</div></div>' +
+      '<div class="fact-field"><label>Teléfono</label><div class="prov-ficha-valor">' + (f.telefono ? esc(f.telefono) : "—") + '</div></div>' +
+      '<div class="fact-field"><label>Canal de pedido</label><div class="prov-ficha-valor">' + esc(canal) + '</div></div>' +
+      '<div class="fact-field"><label>Destino de pedido</label><div class="prov-ficha-valor">' + destinoHtml + '</div></div>' +
+      '<div class="fact-field"><label>Estado</label><div class="prov-ficha-valor">' + (f.activo === false ? "Inactivo" : "Activo") + '</div></div>' +
+      '<div class="fact-field"><label>Notas</label><div class="prov-ficha-valor">' + (f.notas ? esc(f.notas) : "—") + '</div></div>' +
+      '<div class="fact-field"><label>Actualizado</label><div class="prov-ficha-valor">' + esc(actualizado) + '</div></div>' +
     '</div>' +
     '<p class="prov-modal-desc">Facturas del período: ' + stats.count + ' · ' + fmtFull(stats.total) + '</p>' +
     '<p class="prov-modal-desc">Últimas 5 facturas</p>' + facsHtml +
     '<p class="prov-modal-desc">Deudas asociadas</p>' + deudasHtml,
-    function() {}
+    function() {}, true
   );
 }
 
@@ -4179,6 +4235,7 @@ function initProveedores() {
     updateProveedoresDatalist();
     if (sectionActual === "proveedores") renderProveedores();
     if (sectionActual === "facturas") renderFacturas();
+    sincronizarMediosPagoDesdeFacturas();
   });
 
   document.getElementById("prov-buscar").addEventListener("input", renderProveedores);
